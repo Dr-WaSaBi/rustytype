@@ -17,6 +17,8 @@ pub struct Settings {
     pub mode_type: u8,  // 0=Words, 1=Time, 2=Practice
     #[serde(default)]
     pub practice_zone: usize,
+    #[serde(default)]
+    pub big_font: bool,
 }
 
 impl Default for Settings {
@@ -26,6 +28,7 @@ impl Default for Settings {
             time_secs: 30,
             mode_type: MODE_WORDS,
             practice_zone: 0,
+            big_font: false,
         }
     }
 }
