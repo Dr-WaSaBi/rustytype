@@ -1,5 +1,5 @@
 use crate::history::{History, TestResult};
-use crate::settings::{Settings, TIME_SECS, WORD_COUNTS, MODE_WORDS, MODE_TIME, MODE_PRACTICE};
+use crate::settings::{Settings, TIME_SECS, WORD_COUNTS, MODE_TIME, MODE_PRACTICE};
 use crate::stats::Stats;
 use crate::words::{generate_words, generate_practice_words};
 
