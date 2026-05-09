@@ -1,4 +1,5 @@
 use crate::history::{History, TestResult};
+use crate::settings::{Settings, TIME_SECS, WORD_COUNTS};
 use crate::stats::Stats;
 use crate::words::generate_words;
 
@@ -15,6 +16,7 @@ pub enum AppState {
     Finished,
     History,
     KeyboardSelect,
+    Settings,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -43,15 +45,19 @@ pub struct App {
     pub kb_list_idx: usize,
     pub kb_new_input: String,
     pub kb_adding_new: bool,
+    // settings
+    pub settings: Settings,
+    pub settings_row: usize, // 0 = mode row, 1 = count/time row
 }
 
 impl App {
     pub fn new() -> Self {
-        let mode = Mode::Words(25);
-        let words = generate_words(25);
+        let settings = Settings::load();
+        let mode = Self::mode_from_settings(&settings);
+        let word_count = match &mode { Mode::Words(n) => *n, Mode::Time(_) => 200 };
+        let words = generate_words(word_count);
         let char_states = words.iter().map(|w| vec![CharState::Pending; w.len()]).collect();
         let history = History::load();
-        // Pre-populate from last run so Esc on keyboard screen keeps it
         let current_keyboard = history.results.last().and_then(|r| r.keyboard.clone());
         let kb_list_idx = current_keyboard.as_ref()
             .and_then(|kb| history.known_keyboards().iter().position(|k| k == kb))
@@ -72,6 +78,16 @@ impl App {
             kb_list_idx,
             kb_new_input: String::new(),
             kb_adding_new: false,
+            settings,
+            settings_row: 0,
+        }
+    }
+
+    fn mode_from_settings(s: &Settings) -> Mode {
+        if s.is_time_mode {
+            Mode::Time(s.time_secs)
+        } else {
+            Mode::Words(s.word_count)
         }
     }
 
@@ -190,8 +206,60 @@ impl App {
         }
     }
 
+    // ── Settings ──────────────────────────────────────────────────
+
+    pub fn open_settings(&mut self) {
+        self.settings_row = 0;
+        self.state = AppState::Settings;
+    }
+
+    pub fn settings_up(&mut self) {
+        self.settings_row = self.settings_row.saturating_sub(1);
+    }
+
+    pub fn settings_down(&mut self) {
+        self.settings_row = (self.settings_row + 1).min(1);
+    }
+
+    pub fn settings_left(&mut self) {
+        self.change_setting(-1);
+    }
+
+    pub fn settings_right(&mut self) {
+        self.change_setting(1);
+    }
+
+    fn change_setting(&mut self, dir: i32) {
+        match self.settings_row {
+            0 => {
+                self.settings.is_time_mode = !self.settings.is_time_mode;
+                self.settings.save();
+            }
+            1 => {
+                if self.settings.is_time_mode {
+                    let idx = self.settings.time_secs_idx();
+                    let new_idx = (idx as i32 + dir).rem_euclid(TIME_SECS.len() as i32) as usize;
+                    self.settings.time_secs = TIME_SECS[new_idx];
+                } else {
+                    let idx = self.settings.word_count_idx();
+                    let new_idx = (idx as i32 + dir).rem_euclid(WORD_COUNTS.len() as i32) as usize;
+                    self.settings.word_count = WORD_COUNTS[new_idx];
+                }
+                self.settings.save();
+            }
+            _ => {}
+        }
+        // Apply to current mode immediately so header updates
+        self.mode = Self::mode_from_settings(&self.settings);
+    }
+
+    pub fn close_settings(&mut self) {
+        self.mode = Self::mode_from_settings(&self.settings);
+        self.restart();
+    }
+
     pub fn on_char(&mut self, c: char) {
-        if matches!(self.state, AppState::Finished | AppState::History | AppState::KeyboardSelect) {
+        if matches!(self.state, AppState::Finished | AppState::History | AppState::KeyboardSelect | AppState::Settings) {
             return;
         }
         if self.state == AppState::Idle {
@@ -208,7 +276,7 @@ impl App {
     }
 
     pub fn on_backspace(&mut self) {
-        if matches!(self.state, AppState::Finished | AppState::History | AppState::KeyboardSelect) {
+        if matches!(self.state, AppState::Finished | AppState::History | AppState::KeyboardSelect | AppState::Settings) {
             return;
         }
         if !self.current_input.is_empty() {
@@ -218,7 +286,7 @@ impl App {
     }
 
     pub fn on_space(&mut self) {
-        if matches!(self.state, AppState::Finished | AppState::History | AppState::KeyboardSelect | AppState::Idle) {
+        if matches!(self.state, AppState::Finished | AppState::History | AppState::KeyboardSelect | AppState::Settings | AppState::Idle) {
             return;
         }
         if self.current_input.is_empty() {
