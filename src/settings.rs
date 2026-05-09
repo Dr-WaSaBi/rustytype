@@ -8,6 +8,7 @@ pub const TIME_SECS: &[u64] = &[15, 30, 60];
 pub const MODE_WORDS: u8 = 0;
 pub const MODE_TIME: u8 = 1;
 pub const MODE_PRACTICE: u8 = 2;
+pub const MODE_SENTENCES: u8 = 3;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {

@@ -48,6 +48,135 @@ pub const WORD_LIST: &[&str] = &[
     "possible", "plane", "stead", "wonder", "laugh", "thousand", "ago",
 ];
 
+pub const SENTENCE_LIST: &[&str] = &[
+    "The quick brown fox jumps over the lazy dog.",
+    "She sells seashells by the seashore.",
+    "To be, or not to be, that is the question.",
+    "All that glitters is not gold.",
+    "A journey of a thousand miles begins with a single step.",
+    "The early bird catches the worm.",
+    "Actions speak louder than words.",
+    "Better late than never.",
+    "Every cloud has a silver lining.",
+    "Practice makes perfect.",
+    "Knowledge is power.",
+    "Time flies when you're having fun.",
+    "The pen is mightier than the sword.",
+    "An apple a day keeps the doctor away.",
+    "Look before you leap.",
+    "Two wrongs don't make a right.",
+    "When in Rome, do as the Romans do.",
+    "The grass is always greener on the other side.",
+    "Don't judge a book by its cover.",
+    "Birds of a feather flock together.",
+    "You can't make an omelette without breaking eggs.",
+    "Rome wasn't built in a day.",
+    "A picture is worth a thousand words.",
+    "Where there's smoke, there's fire.",
+    "The squeaky wheel gets the grease.",
+    "Fortune favors the bold.",
+    "Honesty is the best policy.",
+    "Necessity is the mother of invention.",
+    "The best things in life are free.",
+    "You reap what you sow.",
+    "There's no place like home.",
+    "Laughter is the best medicine.",
+    "A fool and his money are soon parted.",
+    "It takes two to tango.",
+    "The more things change, the more they stay the same.",
+    "Don't count your chickens before they hatch.",
+    "A stitch in time saves nine.",
+    "The road to hell is paved with good intentions.",
+    "You can lead a horse to water but you can't make it drink.",
+    "If it ain't broke, don't fix it.",
+    "The cat sat on the mat and watched the birds outside.",
+    "She walked quickly down the narrow cobblestone street.",
+    "He opened the old wooden door and stepped inside.",
+    "The children played happily in the sunlit park.",
+    "Dark clouds gathered on the horizon as the storm approached.",
+    "The scientist carefully recorded her observations in the notebook.",
+    "A gentle breeze rustled the leaves of the tall oak trees.",
+    "The chef prepared a delicious meal with fresh ingredients.",
+    "Music filled the air as the concert began.",
+    "The sun rose slowly over the distant mountains.",
+    "He read the letter twice before setting it down.",
+    "The old library smelled of dust and ancient paper.",
+    "She laughed at the memory of that awkward afternoon.",
+    "The train arrived exactly on schedule at the station.",
+    "A dog barked somewhere in the quiet neighborhood.",
+    "The programmer stared at the screen and sighed deeply.",
+    "Rain tapped softly against the window all night long.",
+    "The student studied hard for the upcoming examination.",
+    "They sat together and watched the stars appear one by one.",
+    "The market was crowded with people buying fresh produce.",
+    "She finished her coffee and headed out the door.",
+    "The river flowed calmly through the valley below.",
+    "He smiled and nodded when she told him the good news.",
+    "The old clock on the wall ticked steadily in the silence.",
+    "She planted flowers in the garden every spring morning.",
+    "The meeting lasted longer than anyone had expected.",
+    "He typed quickly, trying to finish before the deadline.",
+    "The cat curled up by the fireplace and fell asleep.",
+    "They disagreed on many things but always remained friends.",
+    "The fog rolled in from the sea just after midnight.",
+    "She found the missing key under the kitchen table.",
+    "The documentary revealed surprising facts about ocean life.",
+    "He whistled a tune as he walked to work.",
+    "The bakery on the corner always smelled of fresh bread.",
+    "She opened her notebook and began writing her thoughts.",
+    "The road curved sharply around the edge of the cliff.",
+    "He couldn't believe how fast the years had passed.",
+    "The team worked late into the night to finish the project.",
+    "A single candle lit the entire room with a warm glow.",
+    "She remembered the exact moment she had made the decision.",
+    "The old bridge had stood for more than two hundred years.",
+    "He put on his coat and stepped out into the cold air.",
+    "The children stayed up late to watch the meteor shower.",
+    "She picked up the newspaper and scanned the headlines.",
+    "The forest trail wound through ancient trees and tall ferns.",
+    "He paused for a moment before giving his final answer.",
+    "The satellite transmitted data back to Earth every hour.",
+    "She couldn't find the right words to explain how she felt.",
+    "The audience applauded loudly at the end of the performance.",
+    "He checked his watch and realized he was running late.",
+    "The harbor was calm and still in the early morning light.",
+    "She sorted through the stack of letters on her desk.",
+    "The mechanic found the problem and fixed it within an hour.",
+    "He grabbed his bag and ran to catch the departing bus.",
+    "The competition was fierce, but she remained confident.",
+    "A single mistake can sometimes change everything.",
+    "He leaned back in his chair and closed his tired eyes.",
+    "The experiment failed three times before finally succeeding.",
+    "She glanced at the clock and decided to call it a night.",
+    "The wind howled through the trees all through the storm.",
+    "He opened the window to let in the cool morning air.",
+    "The conversation drifted from one topic to another.",
+    "She finished reading the last page and closed the book.",
+];
+
+pub fn generate_sentences(count: usize) -> Vec<String> {
+    let mut rng = thread_rng();
+    let mut result: Vec<String> = Vec::new();
+    let mut pool: Vec<&str> = Vec::new();
+
+    while result.len() < count {
+        if pool.is_empty() {
+            let mut all: Vec<&str> = SENTENCE_LIST.to_vec();
+            all.shuffle(&mut rng);
+            pool = all;
+        }
+        let take = (count - result.len()).min(pool.len());
+        for s in pool.drain(..take) {
+            result.push(s.to_string());
+        }
+    }
+
+    result[..count]
+        .iter()
+        .flat_map(|s| s.split_whitespace().map(|w| w.to_string()))
+        .collect()
+}
+
 pub fn generate_practice_words(keys: &[char], count: usize) -> Vec<String> {
     let mut rng = thread_rng();
     (0..count)
