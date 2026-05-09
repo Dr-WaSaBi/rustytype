@@ -1,0 +1,296 @@
+use ratatui::{
+    Frame,
+    layout::{Alignment, Constraint, Direction, Layout, Rect},
+    style::{Color, Modifier, Style},
+    text::{Line, Span},
+    widgets::{Block, Borders, Paragraph, Wrap},
+};
+
+use crate::app::{App, AppState, CharState, Mode};
+
+// MonkeyType-inspired color palette
+const COLOR_BG: Color = Color::Rgb(35, 35, 35);
+const COLOR_PENDING: Color = Color::Rgb(100, 102, 105);
+const COLOR_CORRECT: Color = Color::Rgb(230, 230, 230);
+const COLOR_INCORRECT: Color = Color::Rgb(202, 71, 71);
+const COLOR_CURSOR: Color = Color::Rgb(229, 183, 90);
+const COLOR_ACCENT: Color = Color::Rgb(229, 183, 90);
+const COLOR_MUTED: Color = Color::Rgb(80, 82, 86);
+const COLOR_STAT: Color = Color::Rgb(180, 180, 180);
+
+pub fn draw(frame: &mut Frame, app: &App) {
+    let area = frame.area();
+
+    // Main background
+    let bg = Block::default().style(Style::default().bg(COLOR_BG));
+    frame.render_widget(bg, area);
+
+    let outer = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(3),  // header
+            Constraint::Min(10),    // content
+            Constraint::Length(3),  // footer
+        ])
+        .split(area);
+
+    draw_header(frame, app, outer[0]);
+    draw_content(frame, app, outer[1]);
+    draw_footer(frame, app, outer[2]);
+}
+
+fn draw_header(frame: &mut Frame, app: &App, area: Rect) {
+    let mode_str = match &app.mode {
+        Mode::Words(n) => format!("words  {}", n),
+        Mode::Time(s) => format!("time  {}s", s),
+    };
+
+    let title_span = Span::styled(
+        "rustytype",
+        Style::default().fg(COLOR_ACCENT).add_modifier(Modifier::BOLD),
+    );
+    let mode_span = Span::styled(
+        format!("  ·  {}", mode_str),
+        Style::default().fg(COLOR_MUTED),
+    );
+
+    let header = Paragraph::new(Line::from(vec![title_span, mode_span]))
+        .alignment(Alignment::Center)
+        .block(Block::default().borders(Borders::NONE))
+        .style(Style::default().bg(COLOR_BG));
+
+    frame.render_widget(header, area);
+}
+
+fn draw_content(frame: &mut Frame, app: &App, area: Rect) {
+    match app.state {
+        AppState::Finished => draw_results(frame, app, area),
+        _ => draw_typing_area(frame, app, area),
+    }
+}
+
+fn draw_typing_area(frame: &mut Frame, app: &App, area: Rect) {
+    // Center the typing area vertically
+    let vert = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Percentage(30),
+            Constraint::Length(10),
+            Constraint::Percentage(30),
+        ])
+        .split(area);
+
+    let center = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Percentage(10),
+            Constraint::Percentage(80),
+            Constraint::Percentage(10),
+        ])
+        .split(vert[1]);
+
+    let typing_area = center[1];
+
+    // Build the word spans
+    let spans: Vec<Span> = Vec::new();
+    let mut word_lines: Vec<Line> = Vec::new();
+    let max_width = typing_area.width as usize;
+    let mut current_line_len = 0;
+    let mut current_spans: Vec<Span> = Vec::new();
+
+    for (wi, word) in app.words.iter().enumerate() {
+        let is_current = wi == app.current_word;
+        let word_len = word.len() + 1; // +1 for space
+
+        if current_line_len + word_len > max_width && !current_spans.is_empty() {
+            word_lines.push(Line::from(current_spans.clone()));
+            current_spans.clear();
+            current_line_len = 0;
+        }
+
+        if is_current {
+            // Render char by char with cursor
+            for (ci, ch) in word.chars().enumerate() {
+                let state = &app.char_states[wi][ci];
+                let (fg, is_cursor) = if ci == app.current_input.len() {
+                    (COLOR_CURSOR, true)
+                } else {
+                    (match state {
+                        CharState::Correct => COLOR_CORRECT,
+                        CharState::Incorrect => COLOR_INCORRECT,
+                        _ => COLOR_PENDING,
+                    }, false)
+                };
+                let style = if is_cursor {
+                    Style::default().fg(COLOR_BG).bg(COLOR_CURSOR)
+                } else {
+                    Style::default().fg(fg)
+                };
+                current_spans.push(Span::styled(ch.to_string(), style));
+            }
+            // Cursor past end of word
+            if app.current_input.len() >= word.len() && app.current_input.len() == word.len() {
+                current_spans.push(Span::styled(
+                    " ",
+                    Style::default().fg(COLOR_BG).bg(COLOR_CURSOR),
+                ));
+            } else {
+                current_spans.push(Span::raw(" "));
+            }
+        } else if wi < app.current_word {
+            // Already typed words
+            for (ci, ch) in word.chars().enumerate() {
+                let state = &app.char_states[wi][ci];
+                let fg = match state {
+                    CharState::Correct => COLOR_CORRECT,
+                    CharState::Incorrect => COLOR_INCORRECT,
+                    _ => COLOR_MUTED,
+                };
+                current_spans.push(Span::styled(ch.to_string(), Style::default().fg(fg)));
+            }
+            current_spans.push(Span::raw(" "));
+        } else {
+            // Upcoming words
+            current_spans.push(Span::styled(
+                format!("{} ", word),
+                Style::default().fg(COLOR_PENDING),
+            ));
+        }
+
+        current_line_len += word_len;
+    }
+
+    if !current_spans.is_empty() {
+        word_lines.push(Line::from(current_spans));
+    }
+
+    // Live stats bar above words
+    let wpm = app.stats.wpm();
+    let acc = app.stats.accuracy();
+
+    let stats_text = if app.state == AppState::Idle {
+        match &app.mode {
+            Mode::Time(s) => format!("{}s", s),
+            Mode::Words(n) => format!("{} words", n),
+        }
+    } else {
+        let timer = match &app.mode {
+            Mode::Time(_) => format!("{:.0}s  ", app.time_remaining.unwrap_or(0.0)),
+            Mode::Words(n) => format!("{}/{}  ", app.current_word, n),
+        };
+        format!("{}wpm {:.0}   acc {:.0}%", timer, wpm, acc)
+    };
+
+    let stats_line = Paragraph::new(stats_text)
+        .style(Style::default().fg(COLOR_ACCENT).bg(COLOR_BG))
+        .alignment(Alignment::Left);
+
+    let layout = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(1), Constraint::Length(1), Constraint::Min(5)])
+        .split(typing_area);
+
+    frame.render_widget(stats_line, layout[0]);
+
+    let words_widget = Paragraph::new(word_lines)
+        .style(Style::default().bg(COLOR_BG))
+        .wrap(Wrap { trim: false });
+
+    frame.render_widget(words_widget, layout[2]);
+
+    // Show typed input below
+    if !app.current_input.is_empty() {
+        _ = spans; // suppress warning
+    }
+}
+
+fn draw_results(frame: &mut Frame, app: &App, area: Rect) {
+    let vert = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Percentage(25),
+            Constraint::Min(8),
+            Constraint::Percentage(25),
+        ])
+        .split(area);
+
+    let center = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Percentage(20),
+            Constraint::Percentage(60),
+            Constraint::Percentage(20),
+        ])
+        .split(vert[1]);
+
+    let wpm = app.stats.wpm();
+    let raw = app.stats.raw_wpm();
+    let acc = app.stats.accuracy();
+    let elapsed = app.stats.elapsed().as_secs_f64();
+
+    let lines = vec![
+        Line::from(vec![
+            Span::styled("wpm    ", Style::default().fg(COLOR_MUTED)),
+            Span::styled(
+                format!("{:.0}", wpm),
+                Style::default().fg(COLOR_ACCENT).add_modifier(Modifier::BOLD),
+            ),
+        ]),
+        Line::from(""),
+        Line::from(vec![
+            Span::styled("acc    ", Style::default().fg(COLOR_MUTED)),
+            Span::styled(
+                format!("{:.1}%", acc),
+                Style::default().fg(COLOR_CORRECT),
+            ),
+        ]),
+        Line::from(vec![
+            Span::styled("raw    ", Style::default().fg(COLOR_MUTED)),
+            Span::styled(
+                format!("{:.0}", raw),
+                Style::default().fg(COLOR_STAT),
+            ),
+        ]),
+        Line::from(vec![
+            Span::styled("time   ", Style::default().fg(COLOR_MUTED)),
+            Span::styled(
+                format!("{:.1}s", elapsed),
+                Style::default().fg(COLOR_STAT),
+            ),
+        ]),
+        Line::from(""),
+        Line::from(vec![
+            Span::styled(
+                "  tab  ",
+                Style::default().fg(COLOR_BG).bg(COLOR_MUTED),
+            ),
+            Span::styled("  restart   ", Style::default().fg(COLOR_MUTED)),
+            Span::styled(
+                "  esc  ",
+                Style::default().fg(COLOR_BG).bg(COLOR_MUTED),
+            ),
+            Span::styled("  quit  ", Style::default().fg(COLOR_MUTED)),
+        ]),
+    ];
+
+    let results = Paragraph::new(lines)
+        .style(Style::default().bg(COLOR_BG))
+        .alignment(Alignment::Center);
+
+    frame.render_widget(results, center[1]);
+}
+
+fn draw_footer(frame: &mut Frame, _app: &App, area: Rect) {
+    let hints = vec![
+        Span::styled("tab", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
+        Span::styled("  restart  ", Style::default().fg(COLOR_MUTED).bg(COLOR_BG)),
+        Span::styled("esc", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
+        Span::styled("  quit", Style::default().fg(COLOR_MUTED).bg(COLOR_BG)),
+    ];
+
+    let footer = Paragraph::new(Line::from(hints))
+        .alignment(Alignment::Center)
+        .style(Style::default().bg(COLOR_BG));
+
+    frame.render_widget(footer, area);
+}
