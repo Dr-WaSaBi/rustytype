@@ -92,7 +92,6 @@ fn draw_typing_area(frame: &mut Frame, app: &App, area: Rect) {
     let typing_area = center[1];
 
     // Build the word spans
-    let spans: Vec<Span> = Vec::new();
     let mut word_lines: Vec<Line> = Vec::new();
     let max_width = typing_area.width as usize;
     let mut current_line_len = 0;
@@ -198,23 +197,21 @@ fn draw_typing_area(frame: &mut Frame, app: &App, area: Rect) {
 
     frame.render_widget(words_widget, layout[2]);
 
-    // Show typed input below
-    if !app.current_input.is_empty() {
-        _ = spans; // suppress warning
-    }
 }
 
 fn draw_results(frame: &mut Frame, app: &App, area: Rect) {
+    // Center content vertically
     let vert = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Percentage(25),
-            Constraint::Min(8),
-            Constraint::Percentage(25),
+            Constraint::Percentage(20),
+            Constraint::Length(10),
+            Constraint::Percentage(20),
         ])
         .split(area);
 
-    let center = Layout::default()
+    // Center content horizontally (60% wide)
+    let horiz = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([
             Constraint::Percentage(20),
@@ -223,61 +220,106 @@ fn draw_results(frame: &mut Frame, app: &App, area: Rect) {
         ])
         .split(vert[1]);
 
+    let content_area = horiz[1];
+
     let wpm = app.stats.wpm();
     let raw = app.stats.raw_wpm();
     let acc = app.stats.accuracy();
     let elapsed = app.stats.elapsed().as_secs_f64();
+    let correct = app.stats.correct_chars;
+    let incorrect = app.stats.incorrect_chars;
+    let words = app.stats.words_completed;
 
-    let lines = vec![
+    // Accent color for accuracy shifts green→yellow→red based on value
+    let acc_color = if acc >= 95.0 {
+        Color::Rgb(120, 200, 120)
+    } else if acc >= 80.0 {
+        COLOR_ACCENT
+    } else {
+        COLOR_INCORRECT
+    };
+
+    let mode_label = match &app.mode {
+        Mode::Words(n) => format!("words  {}", n),
+        Mode::Time(s) => format!("time  {}s", s),
+    };
+
+    let lines: Vec<Line> = vec![
+        // Mode label at top
+        Line::from(Span::styled(mode_label, Style::default().fg(COLOR_MUTED))),
+        Line::from(""),
+        // Primary stats row: WPM label + value, ACC label + value
         Line::from(vec![
-            Span::styled("wpm    ", Style::default().fg(COLOR_MUTED)),
+            Span::styled("wpm", Style::default().fg(COLOR_MUTED)),
+            Span::styled("          ", Style::default()),
+            Span::styled("acc", Style::default().fg(COLOR_MUTED)),
+        ]),
+        Line::from(vec![
             Span::styled(
                 format!("{:.0}", wpm),
-                Style::default().fg(COLOR_ACCENT).add_modifier(Modifier::BOLD),
+                Style::default()
+                    .fg(COLOR_ACCENT)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled("          ", Style::default()),
+            Span::styled(
+                format!("{:.1}%", acc),
+                Style::default().fg(acc_color).add_modifier(Modifier::BOLD),
             ),
         ]),
         Line::from(""),
+        // Secondary stats row
         Line::from(vec![
-            Span::styled("acc    ", Style::default().fg(COLOR_MUTED)),
-            Span::styled(
-                format!("{:.1}%", acc),
-                Style::default().fg(COLOR_CORRECT),
-            ),
+            Span::styled("raw", Style::default().fg(COLOR_MUTED)),
+            Span::styled("   ", Style::default()),
+            Span::styled("chars", Style::default().fg(COLOR_MUTED)),
+            Span::styled("        ", Style::default()),
+            Span::styled("time", Style::default().fg(COLOR_MUTED)),
+            Span::styled("    ", Style::default()),
+            Span::styled("words", Style::default().fg(COLOR_MUTED)),
         ]),
         Line::from(vec![
-            Span::styled("raw    ", Style::default().fg(COLOR_MUTED)),
             Span::styled(
                 format!("{:.0}", raw),
                 Style::default().fg(COLOR_STAT),
             ),
-        ]),
-        Line::from(vec![
-            Span::styled("time   ", Style::default().fg(COLOR_MUTED)),
+            Span::styled("   ", Style::default()),
+            Span::styled(
+                format!("{}", correct),
+                Style::default().fg(COLOR_CORRECT),
+            ),
+            Span::styled("/", Style::default().fg(COLOR_MUTED)),
+            Span::styled(
+                format!("{}", incorrect),
+                Style::default().fg(COLOR_INCORRECT),
+            ),
+            Span::styled("        ", Style::default()),
             Span::styled(
                 format!("{:.1}s", elapsed),
                 Style::default().fg(COLOR_STAT),
             ),
+            Span::styled("    ", Style::default()),
+            Span::styled(
+                format!("{}", words),
+                Style::default().fg(COLOR_STAT),
+            ),
         ]),
         Line::from(""),
+        // Keybind hints
         Line::from(vec![
-            Span::styled(
-                "  tab  ",
-                Style::default().fg(COLOR_BG).bg(COLOR_MUTED),
-            ),
-            Span::styled("  restart   ", Style::default().fg(COLOR_MUTED)),
-            Span::styled(
-                "  esc  ",
-                Style::default().fg(COLOR_BG).bg(COLOR_MUTED),
-            ),
-            Span::styled("  quit  ", Style::default().fg(COLOR_MUTED)),
+            Span::styled(" tab ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
+            Span::styled(" restart", Style::default().fg(COLOR_MUTED)),
+            Span::styled("    ", Style::default()),
+            Span::styled(" esc ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
+            Span::styled(" quit", Style::default().fg(COLOR_MUTED)),
         ]),
     ];
 
     let results = Paragraph::new(lines)
         .style(Style::default().bg(COLOR_BG))
-        .alignment(Alignment::Center);
+        .alignment(Alignment::Left);
 
-    frame.render_widget(results, center[1]);
+    frame.render_widget(results, content_area);
 }
 
 fn draw_footer(frame: &mut Frame, _app: &App, area: Rect) {

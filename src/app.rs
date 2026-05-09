@@ -174,6 +174,7 @@ impl App {
     }
 
     fn finish(&mut self) {
+        self.stats.words_completed = self.current_word;
         self.stats.finish();
         self.state = AppState::Finished;
     }

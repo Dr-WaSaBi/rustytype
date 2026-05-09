@@ -6,6 +6,7 @@ pub struct Stats {
     pub correct_chars: usize,
     pub incorrect_chars: usize,
     pub total_keystrokes: usize,
+    pub words_completed: usize,
 }
 
 impl Stats {
@@ -16,6 +17,7 @@ impl Stats {
             correct_chars: 0,
             incorrect_chars: 0,
             total_keystrokes: 0,
+            words_completed: 0,
         }
     }
 
@@ -44,7 +46,6 @@ impl Stats {
         if elapsed < 0.1 {
             return 0.0;
         }
-        // Standard: 5 chars = 1 word
         let words = self.correct_chars as f64 / 5.0;
         let minutes = elapsed / 60.0;
         words / minutes
@@ -61,10 +62,12 @@ impl Stats {
         words / minutes
     }
 
+    // Accuracy based on final submitted chars, not including backspaces
     pub fn accuracy(&self) -> f64 {
-        if self.total_keystrokes == 0 {
+        let total = self.correct_chars + self.incorrect_chars;
+        if total == 0 {
             return 100.0;
         }
-        (self.correct_chars as f64 / self.total_keystrokes as f64) * 100.0
+        (self.correct_chars as f64 / total as f64) * 100.0
     }
 }
