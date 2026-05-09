@@ -13,6 +13,7 @@ pub enum AppState {
     Idle,
     Typing,
     Finished,
+    History,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -35,6 +36,7 @@ pub struct App {
     pub time_remaining: Option<f64>,
     pub should_quit: bool,
     pub history: History,
+    pub history_scroll: usize,
 }
 
 impl App {
@@ -53,6 +55,7 @@ impl App {
             time_remaining: None,
             should_quit: false,
             history: History::load(),
+            history_scroll: 0,
         }
     }
 
@@ -78,8 +81,35 @@ impl App {
         self.restart();
     }
 
+    pub fn open_history(&mut self) {
+        self.history_scroll = 0;
+        self.state = AppState::History;
+    }
+
+    pub fn close_history(&mut self) {
+        self.state = AppState::Finished;
+    }
+
+    pub fn history_scroll_down(&mut self) {
+        let max = self.history.results.len().saturating_sub(1);
+        self.history_scroll = (self.history_scroll + 1).min(max);
+    }
+
+    pub fn history_scroll_up(&mut self) {
+        self.history_scroll = self.history_scroll.saturating_sub(1);
+    }
+
+    pub fn history_page_down(&mut self, page: usize) {
+        let max = self.history.results.len().saturating_sub(1);
+        self.history_scroll = (self.history_scroll + page).min(max);
+    }
+
+    pub fn history_page_up(&mut self, page: usize) {
+        self.history_scroll = self.history_scroll.saturating_sub(page);
+    }
+
     pub fn on_char(&mut self, c: char) {
-        if self.state == AppState::Finished {
+        if matches!(self.state, AppState::Finished | AppState::History) {
             return;
         }
         if self.state == AppState::Idle {
@@ -96,7 +126,7 @@ impl App {
     }
 
     pub fn on_backspace(&mut self) {
-        if self.state == AppState::Finished {
+        if matches!(self.state, AppState::Finished | AppState::History) {
             return;
         }
         if !self.current_input.is_empty() {
@@ -106,7 +136,7 @@ impl App {
     }
 
     pub fn on_space(&mut self) {
-        if self.state == AppState::Finished || self.state == AppState::Idle {
+        if matches!(self.state, AppState::Finished | AppState::History | AppState::Idle) {
             return;
         }
         if self.current_input.is_empty() {

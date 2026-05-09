@@ -8,13 +8,13 @@ use std::io;
 use std::time::{Duration, Instant};
 
 use crossterm::{
-    event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind, KeyModifiers},
+    event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode::*, KeyEventKind, KeyModifiers},
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
 use ratatui::{Terminal, backend::CrosstermBackend};
 
-use app::{App, Mode};
+use app::{App, AppState, Mode};
 
 const TICK_RATE: Duration = Duration::from_millis(50);
 
@@ -57,44 +57,61 @@ fn run<B: ratatui::backend::Backend>(
                 if key.kind != KeyEventKind::Press {
                     continue;
                 }
-                match key.code {
-                    KeyCode::Esc => {
-                        app.should_quit = true;
-                    }
-                    KeyCode::Tab => {
-                        app.restart();
-                    }
-                    KeyCode::Char('1') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                        app.set_mode(Mode::Words(10));
-                    }
-                    KeyCode::Char('2') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                        app.set_mode(Mode::Words(25));
-                    }
-                    KeyCode::Char('3') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                        app.set_mode(Mode::Words(50));
-                    }
-                    KeyCode::Char('4') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                        app.set_mode(Mode::Words(100));
-                    }
-                    KeyCode::Char('5') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                        app.set_mode(Mode::Time(15));
-                    }
-                    KeyCode::Char('6') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                        app.set_mode(Mode::Time(30));
-                    }
-                    KeyCode::Char('7') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-                        app.set_mode(Mode::Time(60));
-                    }
-                    KeyCode::Backspace => {
-                        app.on_backspace();
-                    }
-                    KeyCode::Char(' ') => {
-                        app.on_space();
-                    }
-                    KeyCode::Char(c) => {
-                        app.on_char(c);
-                    }
-                    _ => {}
+                match app.state {
+                    // ── History screen ────────────────────────────
+                    AppState::History => match key.code {
+                        Esc | Char('h') => app.close_history(),
+                        Tab            => app.restart(),
+                        Down | Char('j') => app.history_scroll_down(),
+                        Up   | Char('k') => app.history_scroll_up(),
+                        PageDown       => app.history_page_down(10),
+                        PageUp         => app.history_page_up(10),
+                        Home           => app.history_scroll = 0,
+                        End => {
+                            app.history_scroll =
+                                app.history.results.len().saturating_sub(1);
+                        }
+                        _ => {}
+                    },
+
+                    // ── Results screen ────────────────────────────
+                    AppState::Finished => match key.code {
+                        Esc            => app.should_quit = true,
+                        Tab            => app.restart(),
+                        Char('h')      => app.open_history(),
+                        _ => {}
+                    },
+
+                    // ── Typing / Idle ─────────────────────────────
+                    _ => match key.code {
+                        Esc => app.should_quit = true,
+                        Tab => app.restart(),
+                        Char('1') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                            app.set_mode(Mode::Words(10));
+                        }
+                        Char('2') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                            app.set_mode(Mode::Words(25));
+                        }
+                        Char('3') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                            app.set_mode(Mode::Words(50));
+                        }
+                        Char('4') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                            app.set_mode(Mode::Words(100));
+                        }
+                        Char('5') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                            app.set_mode(Mode::Time(15));
+                        }
+                        Char('6') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                            app.set_mode(Mode::Time(30));
+                        }
+                        Char('7') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                            app.set_mode(Mode::Time(60));
+                        }
+                        Backspace  => app.on_backspace(),
+                        Char(' ')  => app.on_space(),
+                        Char(c)    => app.on_char(c),
+                        _ => {}
+                    },
                 }
             }
         }

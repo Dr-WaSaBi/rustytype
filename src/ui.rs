@@ -4,7 +4,7 @@ use ratatui::{
     style::{Color, Modifier, Style},
     symbols,
     text::{Line, Span},
-    widgets::{Axis, Block, Borders, Chart, Dataset, GraphType, Paragraph, Wrap},
+    widgets::{Axis, Block, Borders, Chart, Dataset, GraphType, Paragraph, Row, Table, TableState, Wrap},
 };
 
 use crate::app::{App, AppState, CharState, Mode};
@@ -66,7 +66,8 @@ fn draw_header(frame: &mut Frame, app: &App, area: Rect) {
 fn draw_content(frame: &mut Frame, app: &App, area: Rect) {
     match app.state {
         AppState::Finished => draw_results(frame, app, area),
-        _ => draw_typing_area(frame, app, area),
+        AppState::History  => draw_history(frame, app, area),
+        _                  => draw_typing_area(frame, app, area),
     }
 }
 
@@ -375,32 +376,135 @@ fn draw_results(frame: &mut Frame, app: &App, area: Rect) {
         frame.render_widget(chart, chart_area);
     }
 
-    // ── Hints row ────────────────────────────────────────────────
+    // hints row intentionally empty — footer handles hints for all states
     frame.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::styled(" tab ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
-            Span::styled(" restart", Style::default().fg(COLOR_MUTED)),
-            Span::styled("    ", Style::default()),
-            Span::styled(" esc ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
-            Span::styled(" quit", Style::default().fg(COLOR_MUTED)),
-        ]))
-        .alignment(Alignment::Center)
-        .style(Style::default().bg(COLOR_BG)),
+        Block::default().style(Style::default().bg(COLOR_BG)),
         vert[1],
     );
 }
 
-fn draw_footer(frame: &mut Frame, _app: &App, area: Rect) {
-    let hints = vec![
-        Span::styled("tab", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
-        Span::styled("  restart  ", Style::default().fg(COLOR_MUTED).bg(COLOR_BG)),
-        Span::styled("esc", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
-        Span::styled("  quit", Style::default().fg(COLOR_MUTED).bg(COLOR_BG)),
+fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
+    let hints: Vec<Span> = match app.state {
+        AppState::History => vec![
+            Span::styled(" ↑↓ ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
+            Span::styled(" scroll  ", Style::default().fg(COLOR_MUTED)),
+            Span::styled(" tab ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
+            Span::styled(" restart  ", Style::default().fg(COLOR_MUTED)),
+            Span::styled(" esc/h ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
+            Span::styled(" back", Style::default().fg(COLOR_MUTED)),
+        ],
+        AppState::Finished => vec![
+            Span::styled(" h ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
+            Span::styled(" history  ", Style::default().fg(COLOR_MUTED)),
+            Span::styled(" tab ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
+            Span::styled(" restart  ", Style::default().fg(COLOR_MUTED)),
+            Span::styled(" esc ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
+            Span::styled(" quit", Style::default().fg(COLOR_MUTED)),
+        ],
+        _ => vec![
+            Span::styled(" tab ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
+            Span::styled(" restart  ", Style::default().fg(COLOR_MUTED)),
+            Span::styled(" esc ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
+            Span::styled(" quit", Style::default().fg(COLOR_MUTED)),
+        ],
+    };
+
+    frame.render_widget(
+        Paragraph::new(Line::from(hints))
+            .alignment(Alignment::Center)
+            .style(Style::default().bg(COLOR_BG)),
+        area,
+    );
+}
+
+fn draw_history(frame: &mut Frame, app: &App, area: Rect) {
+    let results = &app.history.results;
+
+    if results.is_empty() {
+        frame.render_widget(
+            Paragraph::new("no history yet — complete a test first")
+                .alignment(Alignment::Center)
+                .style(Style::default().fg(COLOR_MUTED).bg(COLOR_BG)),
+            area,
+        );
+        return;
+    }
+
+    // Column widths:  #   wpm  raw  acc    time  words  mode          keyboard
+    let col_widths = [
+        Constraint::Length(5),   // #
+        Constraint::Length(6),   // wpm
+        Constraint::Length(6),   // raw
+        Constraint::Length(7),   // acc
+        Constraint::Length(7),   // time
+        Constraint::Length(6),   // words
+        Constraint::Length(10),  // mode
+        Constraint::Min(10),     // keyboard
     ];
 
-    let footer = Paragraph::new(Line::from(hints))
-        .alignment(Alignment::Center)
+    let header = Row::new(vec!["#", "wpm", "raw", "acc", "time", "words", "mode", "keyboard"])
+        .style(Style::default().fg(COLOR_MUTED).add_modifier(Modifier::BOLD))
+        .bottom_margin(1);
+
+    // Rows in reverse-chronological order (newest first)
+    let total = results.len();
+    let rows: Vec<Row> = results
+        .iter()
+        .enumerate()
+        .rev()
+        .map(|(i, r)| {
+            let run_num = format!("{}", i + 1);
+            let wpm     = format!("{:.0}", r.wpm);
+            let raw     = format!("{:.0}", r.raw_wpm);
+            let acc     = format!("{:.1}%", r.accuracy);
+            let time    = format!("{:.1}s", r.elapsed_secs);
+            let words   = format!("{}", r.words_completed);
+            let mode    = r.mode.clone();
+            let kb      = r.keyboard.clone().unwrap_or_else(|| "-".into());
+
+            let acc_color = if r.accuracy >= 95.0 {
+                Color::Rgb(120, 200, 120)
+            } else if r.accuracy >= 80.0 {
+                COLOR_ACCENT
+            } else {
+                COLOR_INCORRECT
+            };
+
+            Row::new(vec![
+                Span::styled(run_num, Style::default().fg(COLOR_MUTED)),
+                Span::styled(wpm,  Style::default().fg(COLOR_ACCENT)),
+                Span::styled(raw,  Style::default().fg(COLOR_STAT)),
+                Span::styled(acc,  Style::default().fg(acc_color)),
+                Span::styled(time, Style::default().fg(COLOR_STAT)),
+                Span::styled(words, Style::default().fg(COLOR_STAT)),
+                Span::styled(mode, Style::default().fg(COLOR_STAT)),
+                Span::styled(kb,   Style::default().fg(COLOR_PENDING)),
+            ])
+        })
+        .collect();
+
+    // Map scroll index (0 = newest) into the reversed list
+    let selected = app.history_scroll.min(total.saturating_sub(1));
+
+    let table = Table::new(rows, col_widths)
+        .header(header)
+        .block(
+            Block::default()
+                .title(Span::styled(
+                    format!(" run history  ({} runs) ", total),
+                    Style::default().fg(COLOR_MUTED),
+                ))
+                .borders(Borders::NONE),
+        )
+        .row_highlight_style(
+            Style::default()
+                .bg(Color::Rgb(50, 50, 50))
+                .add_modifier(Modifier::BOLD),
+        )
         .style(Style::default().bg(COLOR_BG));
 
-    frame.render_widget(footer, area);
+    let mut table_state = TableState::default();
+    table_state.select(Some(selected));
+
+    frame.render_stateful_widget(table, area, &mut table_state);
 }
