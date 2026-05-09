@@ -80,18 +80,16 @@ impl History {
             .collect()
     }
 
-    #[allow(dead_code)]
+    // Most-recently-used keyboards first, deduplicated
     pub fn known_keyboards(&self) -> Vec<String> {
         let mut seen = std::collections::HashSet::new();
-        let mut out = Vec::new();
-        for r in &self.results {
-            if let Some(kb) = &r.keyboard {
-                if seen.insert(kb.clone()) {
-                    out.push(kb.clone());
-                }
-            }
-        }
-        out
+        self.results
+            .iter()
+            .rev()
+            .filter_map(|r| r.keyboard.as_ref())
+            .filter(|kb| seen.insert((*kb).clone()))
+            .cloned()
+            .collect()
     }
 }
 

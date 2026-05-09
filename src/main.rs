@@ -58,6 +58,17 @@ fn run<B: ratatui::backend::Backend>(
                     continue;
                 }
                 match app.state {
+                    // ── Keyboard select screen ────────────────────
+                    AppState::KeyboardSelect => match key.code {
+                        Esc            => app.kb_escape(),
+                        Enter          => app.kb_confirm(),
+                        Up   | Char('k') if !app.kb_adding_new => app.kb_up(),
+                        Down | Char('j') if !app.kb_adding_new => app.kb_down(),
+                        Backspace      => app.kb_backspace(),
+                        Char(c)        => app.kb_type(c),
+                        _              => {}
+                    },
+
                     // ── History screen ────────────────────────────
                     AppState::History => match key.code {
                         Esc | Char('h') => app.close_history(),
@@ -79,6 +90,7 @@ fn run<B: ratatui::backend::Backend>(
                         Esc            => app.should_quit = true,
                         Tab            => app.restart(),
                         Char('h')      => app.open_history(),
+                        Char('k')      => app.open_keyboard_select(),
                         _ => {}
                     },
 

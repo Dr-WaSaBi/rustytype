@@ -46,16 +46,19 @@ fn draw_header(frame: &mut Frame, app: &App, area: Rect) {
         Mode::Time(s) => format!("time  {}s", s),
     };
 
-    let title_span = Span::styled(
-        "rustytype",
-        Style::default().fg(COLOR_ACCENT).add_modifier(Modifier::BOLD),
-    );
-    let mode_span = Span::styled(
-        format!("  ·  {}", mode_str),
-        Style::default().fg(COLOR_MUTED),
-    );
+    let mut spans = vec![
+        Span::styled("rustytype", Style::default().fg(COLOR_ACCENT).add_modifier(Modifier::BOLD)),
+        Span::styled(format!("  ·  {}", mode_str), Style::default().fg(COLOR_MUTED)),
+    ];
 
-    let header = Paragraph::new(Line::from(vec![title_span, mode_span]))
+    if let Some(ref kb) = app.current_keyboard {
+        spans.push(Span::styled(
+            format!("  ·  {}", kb),
+            Style::default().fg(Color::Rgb(130, 130, 130)),
+        ));
+    }
+
+    let header = Paragraph::new(Line::from(spans))
         .alignment(Alignment::Center)
         .block(Block::default().borders(Borders::NONE))
         .style(Style::default().bg(COLOR_BG));
@@ -65,9 +68,10 @@ fn draw_header(frame: &mut Frame, app: &App, area: Rect) {
 
 fn draw_content(frame: &mut Frame, app: &App, area: Rect) {
     match app.state {
-        AppState::Finished => draw_results(frame, app, area),
-        AppState::History  => draw_history(frame, app, area),
-        _                  => draw_typing_area(frame, app, area),
+        AppState::Finished       => draw_results(frame, app, area),
+        AppState::History        => draw_history(frame, app, area),
+        AppState::KeyboardSelect => draw_keyboard_select(frame, app, area),
+        _                        => draw_typing_area(frame, app, area),
     }
 }
 
@@ -385,6 +389,20 @@ fn draw_results(frame: &mut Frame, app: &App, area: Rect) {
 
 fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
     let hints: Vec<Span> = match app.state {
+        AppState::KeyboardSelect if app.kb_adding_new => vec![
+            Span::styled(" enter ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
+            Span::styled(" confirm  ", Style::default().fg(COLOR_MUTED)),
+            Span::styled(" esc ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
+            Span::styled(" cancel", Style::default().fg(COLOR_MUTED)),
+        ],
+        AppState::KeyboardSelect => vec![
+            Span::styled(" ↑↓ ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
+            Span::styled(" navigate  ", Style::default().fg(COLOR_MUTED)),
+            Span::styled(" enter ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
+            Span::styled(" select  ", Style::default().fg(COLOR_MUTED)),
+            Span::styled(" esc ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
+            Span::styled(" skip", Style::default().fg(COLOR_MUTED)),
+        ],
         AppState::History => vec![
             Span::styled(" ↑↓ ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
             Span::styled(" scroll  ", Style::default().fg(COLOR_MUTED)),
@@ -396,6 +414,8 @@ fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
         AppState::Finished => vec![
             Span::styled(" h ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
             Span::styled(" history  ", Style::default().fg(COLOR_MUTED)),
+            Span::styled(" k ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
+            Span::styled(" keyboard  ", Style::default().fg(COLOR_MUTED)),
             Span::styled(" tab ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
             Span::styled(" restart  ", Style::default().fg(COLOR_MUTED)),
             Span::styled(" esc ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
@@ -507,4 +527,109 @@ fn draw_history(frame: &mut Frame, app: &App, area: Rect) {
     table_state.select(Some(selected));
 
     frame.render_stateful_widget(table, area, &mut table_state);
+}
+
+fn draw_keyboard_select(frame: &mut Frame, app: &App, area: Rect) {
+    // Center the panel
+    let vert = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Percentage(20),
+            Constraint::Min(4),
+            Constraint::Percentage(20),
+        ])
+        .split(area);
+
+    let horiz = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Percentage(25),
+            Constraint::Percentage(50),
+            Constraint::Percentage(25),
+        ])
+        .split(vert[1]);
+
+    let panel = horiz[1];
+
+    if app.kb_adding_new {
+        // ── Text input mode ───────────────────────────────────────
+        let lines = vec![
+            Line::from(Span::styled(
+                "add new keyboard",
+                Style::default().fg(COLOR_ACCENT).add_modifier(Modifier::BOLD),
+            )),
+            Line::from(""),
+            Line::from(vec![
+                Span::styled(
+                    app.kb_new_input.as_str(),
+                    Style::default().fg(COLOR_CORRECT),
+                ),
+                Span::styled("█", Style::default().fg(COLOR_CURSOR)),
+            ]),
+        ];
+        frame.render_widget(
+            Paragraph::new(lines).style(Style::default().bg(COLOR_BG)),
+            panel,
+        );
+    } else {
+        // ── List mode ─────────────────────────────────────────────
+        let keyboards = app.history.known_keyboards();
+
+        let mut lines = vec![
+            Line::from(Span::styled(
+                "select keyboard",
+                Style::default().fg(COLOR_ACCENT).add_modifier(Modifier::BOLD),
+            )),
+            Line::from(""),
+        ];
+
+        for (i, kb) in keyboards.iter().enumerate() {
+            let selected = i == app.kb_list_idx;
+            lines.push(Line::from(vec![
+                Span::styled(
+                    if selected { "▶ " } else { "  " },
+                    Style::default().fg(COLOR_ACCENT),
+                ),
+                Span::styled(
+                    kb.as_str(),
+                    if selected {
+                        Style::default().fg(COLOR_CORRECT).add_modifier(Modifier::BOLD)
+                    } else {
+                        Style::default().fg(COLOR_STAT)
+                    },
+                ),
+            ]));
+        }
+
+        // "Add new" row
+        let add_selected = app.kb_list_idx == keyboards.len();
+        lines.push(Line::from(vec![
+            Span::styled(
+                if add_selected { "▶ " } else { "  " },
+                Style::default().fg(COLOR_ACCENT),
+            ),
+            Span::styled(
+                "[ + add new keyboard ]",
+                if add_selected {
+                    Style::default().fg(COLOR_ACCENT).add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(COLOR_MUTED)
+                },
+            ),
+        ]));
+
+        // Show current keyboard below the list
+        if let Some(ref kb) = app.current_keyboard {
+            lines.push(Line::from(""));
+            lines.push(Line::from(vec![
+                Span::styled("current  ", Style::default().fg(COLOR_MUTED)),
+                Span::styled(kb.as_str(), Style::default().fg(COLOR_PENDING)),
+            ]));
+        }
+
+        frame.render_widget(
+            Paragraph::new(lines).style(Style::default().bg(COLOR_BG)),
+            panel,
+        );
+    }
 }

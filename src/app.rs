@@ -14,6 +14,7 @@ pub enum AppState {
     Typing,
     Finished,
     History,
+    KeyboardSelect,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -37,6 +38,11 @@ pub struct App {
     pub should_quit: bool,
     pub history: History,
     pub history_scroll: usize,
+    // keyboard selection
+    pub current_keyboard: Option<String>,
+    pub kb_list_idx: usize,
+    pub kb_new_input: String,
+    pub kb_adding_new: bool,
 }
 
 impl App {
@@ -44,9 +50,15 @@ impl App {
         let mode = Mode::Words(25);
         let words = generate_words(25);
         let char_states = words.iter().map(|w| vec![CharState::Pending; w.len()]).collect();
+        let history = History::load();
+        // Pre-populate from last run so Esc on keyboard screen keeps it
+        let current_keyboard = history.results.last().and_then(|r| r.keyboard.clone());
+        let kb_list_idx = current_keyboard.as_ref()
+            .and_then(|kb| history.known_keyboards().iter().position(|k| k == kb))
+            .unwrap_or(0);
         Self {
             mode,
-            state: AppState::Idle,
+            state: AppState::KeyboardSelect,
             words,
             char_states,
             current_word: 0,
@@ -54,8 +66,12 @@ impl App {
             stats: Stats::new(),
             time_remaining: None,
             should_quit: false,
-            history: History::load(),
+            history,
             history_scroll: 0,
+            current_keyboard,
+            kb_list_idx,
+            kb_new_input: String::new(),
+            kb_adding_new: false,
         }
     }
 
@@ -108,8 +124,74 @@ impl App {
         self.history_scroll = self.history_scroll.saturating_sub(page);
     }
 
+    // ── Keyboard selection ────────────────────────────────────────
+
+    pub fn open_keyboard_select(&mut self) {
+        let keyboards = self.history.known_keyboards();
+        self.kb_list_idx = self.current_keyboard.as_ref()
+            .and_then(|kb| keyboards.iter().position(|k| k == kb))
+            .unwrap_or(0);
+        self.kb_adding_new = false;
+        self.kb_new_input.clear();
+        self.state = AppState::KeyboardSelect;
+    }
+
+    pub fn kb_up(&mut self) {
+        if !self.kb_adding_new {
+            self.kb_list_idx = self.kb_list_idx.saturating_sub(1);
+        }
+    }
+
+    pub fn kb_down(&mut self) {
+        if !self.kb_adding_new {
+            let max = self.history.known_keyboards().len(); // index of "add new" option
+            self.kb_list_idx = (self.kb_list_idx + 1).min(max);
+        }
+    }
+
+    pub fn kb_confirm(&mut self) {
+        let keyboards = self.history.known_keyboards();
+        if self.kb_adding_new {
+            let name = self.kb_new_input.trim().to_string();
+            if !name.is_empty() {
+                self.current_keyboard = Some(name);
+                self.kb_new_input.clear();
+                self.kb_adding_new = false;
+                self.state = AppState::Idle;
+            }
+        } else if self.kb_list_idx < keyboards.len() {
+            self.current_keyboard = Some(keyboards[self.kb_list_idx].clone());
+            self.state = AppState::Idle;
+        } else {
+            // "Add new" row selected — switch to input mode
+            self.kb_adding_new = true;
+        }
+    }
+
+    pub fn kb_type(&mut self, c: char) {
+        if self.kb_adding_new {
+            self.kb_new_input.push(c);
+        }
+    }
+
+    pub fn kb_backspace(&mut self) {
+        if self.kb_adding_new {
+            self.kb_new_input.pop();
+        }
+    }
+
+    pub fn kb_escape(&mut self) {
+        if self.kb_adding_new {
+            self.kb_adding_new = false;
+            self.kb_new_input.clear();
+        } else {
+            // Skip keyboard selection — keep whatever was already set
+            self.state = AppState::Idle;
+        }
+    }
+
     pub fn on_char(&mut self, c: char) {
-        if matches!(self.state, AppState::Finished | AppState::History) {
+        if matches!(self.state, AppState::Finished | AppState::History | AppState::KeyboardSelect) {
             return;
         }
         if self.state == AppState::Idle {
@@ -126,7 +208,7 @@ impl App {
     }
 
     pub fn on_backspace(&mut self) {
-        if matches!(self.state, AppState::Finished | AppState::History) {
+        if matches!(self.state, AppState::Finished | AppState::History | AppState::KeyboardSelect) {
             return;
         }
         if !self.current_input.is_empty() {
@@ -136,7 +218,7 @@ impl App {
     }
 
     pub fn on_space(&mut self) {
-        if matches!(self.state, AppState::Finished | AppState::History | AppState::Idle) {
+        if matches!(self.state, AppState::Finished | AppState::History | AppState::KeyboardSelect | AppState::Idle) {
             return;
         }
         if self.current_input.is_empty() {
@@ -223,7 +305,7 @@ impl App {
             elapsed_secs: self.stats.elapsed().as_secs_f64(),
             words_completed: self.stats.words_completed,
             mode: mode_str,
-            keyboard: None,
+            keyboard: self.current_keyboard.clone(),
         });
     }
 
