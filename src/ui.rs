@@ -8,6 +8,7 @@ use ratatui::{
 };
 
 use crate::app::{App, AppState, CharState, Mode};
+use crate::settings::{TIME_SECS, WORD_COUNTS};
 
 // MonkeyType-inspired color palette
 const COLOR_BG: Color = Color::Rgb(35, 35, 35);
@@ -71,6 +72,7 @@ fn draw_content(frame: &mut Frame, app: &App, area: Rect) {
         AppState::Finished       => draw_results(frame, app, area),
         AppState::History        => draw_history(frame, app, area),
         AppState::KeyboardSelect => draw_keyboard_select(frame, app, area),
+        AppState::Settings       => draw_settings(frame, app, area),
         _                        => draw_typing_area(frame, app, area),
     }
 }
@@ -175,8 +177,8 @@ fn draw_typing_area(frame: &mut Frame, app: &App, area: Rect) {
 
     let stats_text = if app.state == AppState::Idle {
         match &app.mode {
-            Mode::Time(s) => format!("{}s", s),
-            Mode::Words(n) => format!("{} words", n),
+            Mode::Time(s) => format!("{}s   s·settings", s),
+            Mode::Words(n) => format!("{} words   s·settings", n),
         }
     } else {
         let timer = match &app.mode {
@@ -389,6 +391,14 @@ fn draw_results(frame: &mut Frame, app: &App, area: Rect) {
 
 fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
     let hints: Vec<Span> = match app.state {
+        AppState::Settings => vec![
+            Span::styled(" ↑↓ ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
+            Span::styled(" row  ", Style::default().fg(COLOR_MUTED)),
+            Span::styled(" ←→ ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
+            Span::styled(" change  ", Style::default().fg(COLOR_MUTED)),
+            Span::styled(" esc ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
+            Span::styled(" save & restart", Style::default().fg(COLOR_MUTED)),
+        ],
         AppState::KeyboardSelect if app.kb_adding_new => vec![
             Span::styled(" enter ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
             Span::styled(" confirm  ", Style::default().fg(COLOR_MUTED)),
@@ -416,6 +426,8 @@ fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
             Span::styled(" history  ", Style::default().fg(COLOR_MUTED)),
             Span::styled(" k ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
             Span::styled(" keyboard  ", Style::default().fg(COLOR_MUTED)),
+            Span::styled(" s ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
+            Span::styled(" settings  ", Style::default().fg(COLOR_MUTED)),
             Span::styled(" tab ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
             Span::styled(" restart  ", Style::default().fg(COLOR_MUTED)),
             Span::styled(" esc ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
@@ -632,4 +644,108 @@ fn draw_keyboard_select(frame: &mut Frame, app: &App, area: Rect) {
             panel,
         );
     }
+}
+
+fn draw_settings(frame: &mut Frame, app: &App, area: Rect) {
+    let vert = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Percentage(20),
+            Constraint::Min(4),
+            Constraint::Percentage(20),
+        ])
+        .split(area);
+
+    let horiz = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Percentage(25),
+            Constraint::Percentage(50),
+            Constraint::Percentage(25),
+        ])
+        .split(vert[1]);
+
+    let panel = horiz[1];
+
+    // Helper: render a row label (highlighted when focused)
+    let row_label = |text: &str, focused: bool| -> Line<'static> {
+        Line::from(Span::styled(
+            text.to_string(),
+            if focused {
+                Style::default().fg(COLOR_ACCENT).add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(COLOR_MUTED)
+            },
+        ))
+    };
+
+    // Helper: render a single selectable option chip
+    let option_chip = |label: String, active: bool, row_focused: bool| -> Span<'static> {
+        if active {
+            Span::styled(
+                format!(" {} ", label),
+                Style::default()
+                    .fg(COLOR_BG)
+                    .bg(if row_focused { COLOR_ACCENT } else { COLOR_STAT }),
+            )
+        } else {
+            Span::styled(
+                format!(" {} ", label),
+                Style::default().fg(COLOR_MUTED),
+            )
+        }
+    };
+
+    let mode_focused  = app.settings_row == 0;
+    let count_focused = app.settings_row == 1;
+    let is_time       = app.settings.is_time_mode;
+
+    // ── Row 0: Mode ───────────────────────────────────────────────
+    let mode_chips = Line::from(vec![
+        option_chip("words".into(), !is_time, mode_focused),
+        Span::raw("   "),
+        option_chip("time".into(),  is_time,  mode_focused),
+    ]);
+
+    // ── Row 1: Count or Duration ──────────────────────────────────
+    let (count_label, count_row) = if is_time {
+        let chips: Vec<Span> = TIME_SECS
+            .iter()
+            .flat_map(|&t| {
+                let active = t == app.settings.time_secs;
+                vec![
+                    option_chip(format!("{}s", t), active, count_focused),
+                    Span::raw("  "),
+                ]
+            })
+            .collect();
+        ("duration", Line::from(chips))
+    } else {
+        let chips: Vec<Span> = WORD_COUNTS
+            .iter()
+            .flat_map(|&n| {
+                let active = n == app.settings.word_count;
+                vec![
+                    option_chip(n.to_string(), active, count_focused),
+                    Span::raw("  "),
+                ]
+            })
+            .collect();
+        ("word count", Line::from(chips))
+    };
+
+    let lines: Vec<Line> = vec![
+        Line::from(Span::styled("settings", Style::default().fg(COLOR_ACCENT).add_modifier(Modifier::BOLD))),
+        Line::from(""),
+        row_label("mode", mode_focused),
+        mode_chips,
+        Line::from(""),
+        row_label(count_label, count_focused),
+        count_row,
+    ];
+
+    frame.render_widget(
+        Paragraph::new(lines).style(Style::default().bg(COLOR_BG)),
+        panel,
+    );
 }

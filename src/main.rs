@@ -1,5 +1,6 @@
 mod app;
 mod history;
+mod settings;
 mod stats;
 mod ui;
 mod words;
@@ -58,6 +59,16 @@ fn run<B: ratatui::backend::Backend>(
                     continue;
                 }
                 match app.state {
+                    // ── Settings screen ───────────────────────────
+                    AppState::Settings => match key.code {
+                        Esc | Enter    => app.close_settings(),
+                        Up   | Char('k') => app.settings_up(),
+                        Down | Char('j') => app.settings_down(),
+                        Left | Char('h') => app.settings_left(),
+                        Right| Char('l') => app.settings_right(),
+                        _              => {}
+                    },
+
                     // ── Keyboard select screen ────────────────────
                     AppState::KeyboardSelect => match key.code {
                         Esc            => app.kb_escape(),
@@ -91,6 +102,7 @@ fn run<B: ratatui::backend::Backend>(
                         Tab            => app.restart(),
                         Char('h')      => app.open_history(),
                         Char('k')      => app.open_keyboard_select(),
+                        Char('s')      => app.open_settings(),
                         _ => {}
                     },
 
@@ -98,6 +110,8 @@ fn run<B: ratatui::backend::Backend>(
                     _ => match key.code {
                         Esc => app.should_quit = true,
                         Tab => app.restart(),
+                        // open settings from Idle before first keypress
+                        Char('s') if app.state == AppState::Idle => app.open_settings(),
                         Char('1') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                             app.set_mode(Mode::Words(10));
                         }
