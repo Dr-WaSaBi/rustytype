@@ -79,7 +79,7 @@ pub enum Mode {
     Words(usize),
     Time(u64),
     Practice(PracticeZone),
-    Sentences(usize),  // sentence count
+    Sentences(usize),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -88,7 +88,6 @@ pub enum AppState {
     Typing,
     Finished,
     History,
-    KeyboardSelect,
     Settings,
 }
 
@@ -113,7 +112,7 @@ pub struct App {
     pub should_quit: bool,
     pub history: History,
     pub history_scroll: usize,
-    // keyboard selection
+    // keyboard (managed within settings)
     pub current_keyboard: Option<String>,
     pub kb_list_idx: usize,
     pub kb_new_input: String,
@@ -136,7 +135,7 @@ impl App {
             .unwrap_or(0);
         Self {
             mode,
-            state: AppState::KeyboardSelect,
+            state: AppState::Settings,  // start on settings so user can configure before first run
             words,
             char_states,
             current_word: 0,
@@ -187,7 +186,6 @@ impl App {
             Mode::Time(s) => Some(*s as f64),
             _             => None,
         };
-
     }
 
     pub fn set_mode(&mut self, mode: Mode) {
@@ -222,74 +220,16 @@ impl App {
         self.history_scroll = self.history_scroll.saturating_sub(page);
     }
 
-    // ── Keyboard selection ────────────────────────────────────────
+    // ── Settings ──────────────────────────────────────────────────
 
-    pub fn open_keyboard_select(&mut self) {
+    pub fn open_settings(&mut self) {
+        self.settings_row = 0;
         let keyboards = self.history.known_keyboards();
         self.kb_list_idx = self.current_keyboard.as_ref()
             .and_then(|kb| keyboards.iter().position(|k| k == kb))
             .unwrap_or(0);
         self.kb_adding_new = false;
         self.kb_new_input.clear();
-        self.state = AppState::KeyboardSelect;
-    }
-
-    pub fn kb_up(&mut self) {
-        if !self.kb_adding_new {
-            self.kb_list_idx = self.kb_list_idx.saturating_sub(1);
-        }
-    }
-
-    pub fn kb_down(&mut self) {
-        if !self.kb_adding_new {
-            let max = self.history.known_keyboards().len();
-            self.kb_list_idx = (self.kb_list_idx + 1).min(max);
-        }
-    }
-
-    pub fn kb_confirm(&mut self) {
-        let keyboards = self.history.known_keyboards();
-        if self.kb_adding_new {
-            let name = self.kb_new_input.trim().to_string();
-            if !name.is_empty() {
-                self.current_keyboard = Some(name);
-                self.kb_new_input.clear();
-                self.kb_adding_new = false;
-                self.state = AppState::Idle;
-            }
-        } else if self.kb_list_idx < keyboards.len() {
-            self.current_keyboard = Some(keyboards[self.kb_list_idx].clone());
-            self.state = AppState::Idle;
-        } else {
-            self.kb_adding_new = true;
-        }
-    }
-
-    pub fn kb_type(&mut self, c: char) {
-        if self.kb_adding_new {
-            self.kb_new_input.push(c);
-        }
-    }
-
-    pub fn kb_backspace(&mut self) {
-        if self.kb_adding_new {
-            self.kb_new_input.pop();
-        }
-    }
-
-    pub fn kb_escape(&mut self) {
-        if self.kb_adding_new {
-            self.kb_adding_new = false;
-            self.kb_new_input.clear();
-        } else {
-            self.state = AppState::Idle;
-        }
-    }
-
-    // ── Settings ──────────────────────────────────────────────────
-
-    pub fn open_settings(&mut self) {
-        self.settings_row = 0;
         self.state = AppState::Settings;
     }
 
@@ -298,7 +238,7 @@ impl App {
     }
 
     pub fn settings_down(&mut self) {
-        self.settings_row = (self.settings_row + 1).min(2);
+        self.settings_row = (self.settings_row + 1).min(3);
     }
 
     pub fn settings_left(&mut self) {
@@ -340,18 +280,69 @@ impl App {
                 self.settings.big_font = !self.settings.big_font;
                 self.settings.save();
             }
+            3 => {
+                // Cycle through known keyboards + "add new" slot
+                let keyboards = self.history.known_keyboards();
+                let n = keyboards.len() + 1; // +1 for "add new"
+                let new_idx = (self.kb_list_idx as i32 + dir).rem_euclid(n as i32) as usize;
+                self.kb_list_idx = new_idx;
+                if new_idx < keyboards.len() {
+                    self.current_keyboard = Some(keyboards[new_idx].clone());
+                    self.kb_adding_new = false;
+                    self.kb_new_input.clear();
+                } else {
+                    self.kb_adding_new = true;
+                }
+            }
             _ => {}
         }
         self.mode = Self::mode_from_settings(&self.settings);
     }
 
+    // Called when user presses Enter while typing a new keyboard name in settings
+    pub fn settings_confirm_new_keyboard(&mut self) {
+        let name = self.kb_new_input.trim().to_string();
+        if !name.is_empty() {
+            self.current_keyboard = Some(name);
+        }
+        self.kb_new_input.clear();
+        self.kb_adding_new = false;
+        // Move kb_list_idx to the newly added entry (it'll appear first on next open)
+        let keyboards = self.history.known_keyboards();
+        self.kb_list_idx = self.current_keyboard.as_ref()
+            .and_then(|kb| keyboards.iter().position(|k| k == kb))
+            .unwrap_or(0);
+    }
+
     pub fn close_settings(&mut self) {
+        // Commit any in-progress keyboard name
+        if self.kb_adding_new {
+            let name = self.kb_new_input.trim().to_string();
+            if !name.is_empty() {
+                self.current_keyboard = Some(name);
+            }
+            self.kb_new_input.clear();
+            self.kb_adding_new = false;
+        }
         self.mode = Self::mode_from_settings(&self.settings);
         self.restart();
     }
 
+    // Keyboard text input forwarding (used by main.rs when in settings kb row)
+    pub fn kb_type(&mut self, c: char) {
+        if self.kb_adding_new {
+            self.kb_new_input.push(c);
+        }
+    }
+
+    pub fn kb_backspace(&mut self) {
+        if self.kb_adding_new {
+            self.kb_new_input.pop();
+        }
+    }
+
     pub fn on_char(&mut self, c: char) {
-        if matches!(self.state, AppState::Finished | AppState::History | AppState::KeyboardSelect | AppState::Settings) {
+        if matches!(self.state, AppState::Finished | AppState::History | AppState::Settings) {
             return;
         }
         if self.state == AppState::Idle {
@@ -368,7 +359,7 @@ impl App {
     }
 
     pub fn on_backspace(&mut self) {
-        if matches!(self.state, AppState::Finished | AppState::History | AppState::KeyboardSelect | AppState::Settings) {
+        if matches!(self.state, AppState::Finished | AppState::History | AppState::Settings) {
             return;
         }
         if !self.current_input.is_empty() {
@@ -378,7 +369,7 @@ impl App {
     }
 
     pub fn on_space(&mut self) {
-        if matches!(self.state, AppState::Finished | AppState::History | AppState::KeyboardSelect | AppState::Settings | AppState::Idle) {
+        if matches!(self.state, AppState::Finished | AppState::History | AppState::Settings | AppState::Idle) {
             return;
         }
         if self.current_input.is_empty() {
@@ -408,7 +399,6 @@ impl App {
                 return;
             }
         }
-        // Practice and Sentences modes end when all generated words are typed
         if matches!(self.mode, Mode::Practice(_) | Mode::Sentences(_)) {
             if self.current_word >= self.words.len() {
                 self.finish();
