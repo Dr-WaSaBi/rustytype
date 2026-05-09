@@ -2,7 +2,7 @@
 
 A terminal-based typing tutor written in Rust, inspired by MonkeyType. Practice typing with random words, timed tests, finger-zone drills, or real sentences — all from your terminal.
 
-![rustytype screenshot](https://github.com/Dr-WaSaBi/rustytype)
+![rustytype screenshot](assets/screenshot.png)
 
 ---
 
