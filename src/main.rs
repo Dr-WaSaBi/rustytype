@@ -60,25 +60,27 @@ fn run<B: ratatui::backend::Backend>(
                 }
                 match app.state {
                     // ── Settings screen ───────────────────────────
-                    AppState::Settings => match key.code {
-                        Esc | Enter    => app.close_settings(),
-                        Up   | Char('k') => app.settings_up(),
-                        Down | Char('j') => app.settings_down(),
-                        Left | Char('h') => app.settings_left(),
-                        Right| Char('l') => app.settings_right(),
-                        _              => {}
-                    },
-
-                    // ── Keyboard select screen ────────────────────
-                    AppState::KeyboardSelect => match key.code {
-                        Esc            => app.kb_escape(),
-                        Enter          => app.kb_confirm(),
-                        Up   | Char('k') if !app.kb_adding_new => app.kb_up(),
-                        Down | Char('j') if !app.kb_adding_new => app.kb_down(),
-                        Backspace      => app.kb_backspace(),
-                        Char(c)        => app.kb_type(c),
-                        _              => {}
-                    },
+                    AppState::Settings => {
+                        // When on keyboard row in add-new mode, route typing to kb input
+                        if app.settings_row == 3 && app.kb_adding_new {
+                            match key.code {
+                                Esc       => { app.kb_adding_new = false; app.kb_new_input.clear(); }
+                                Enter     => app.settings_confirm_new_keyboard(),
+                                Backspace => app.kb_backspace(),
+                                Char(c)   => app.kb_type(c),
+                                _         => {}
+                            }
+                        } else {
+                            match key.code {
+                                Esc | Enter      => app.close_settings(),
+                                Up   | Char('k') => app.settings_up(),
+                                Down | Char('j') => app.settings_down(),
+                                Left | Char('h') => app.settings_left(),
+                                Right| Char('l') => app.settings_right(),
+                                _                => {}
+                            }
+                        }
+                    }
 
                     // ── History screen ────────────────────────────
                     AppState::History => match key.code {
@@ -98,19 +100,17 @@ fn run<B: ratatui::backend::Backend>(
 
                     // ── Results screen ────────────────────────────
                     AppState::Finished => match key.code {
-                        Esc            => app.should_quit = true,
-                        Tab            => app.restart(),
-                        Char('h')      => app.open_history(),
-                        Char('k')      => app.open_keyboard_select(),
-                        Char('s')      => app.open_settings(),
-                        _ => {}
+                        Esc       => app.should_quit = true,
+                        Tab       => app.restart(),
+                        Char('h') => app.open_history(),
+                        Char('s') => app.open_settings(),
+                        _         => {}
                     },
 
                     // ── Typing / Idle ─────────────────────────────
                     _ => match key.code {
                         Esc => app.should_quit = true,
                         Tab => app.restart(),
-                        // open settings from Idle before first keypress
                         Char('s') if app.state == AppState::Idle => app.open_settings(),
                         Char('1') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                             app.set_mode(Mode::Words(10));
@@ -136,7 +136,7 @@ fn run<B: ratatui::backend::Backend>(
                         Backspace  => app.on_backspace(),
                         Char(' ')  => app.on_space(),
                         Char(c)    => app.on_char(c),
-                        _ => {}
+                        _          => {}
                     },
                 }
             }
