@@ -1,3 +1,7 @@
+//! All terminal rendering for rustytype. The single public entry point `draw`
+//! is called once per frame and delegates to per-state helper functions that
+//! build ratatui widget trees for each screen.
+
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Direction, Layout, Rect},
@@ -21,6 +25,8 @@ const COLOR_ACCENT: Color = Color::Rgb(229, 183, 90);
 const COLOR_MUTED: Color = Color::Rgb(80, 82, 86);
 const COLOR_STAT: Color = Color::Rgb(180, 180, 180);
 
+/// Entry point for rendering one frame: fills the background, then draws the
+/// header, state-specific content area, and footer key-hints into `frame`.
 pub fn draw(frame: &mut Frame, app: &App) {
     let area = frame.area();
 
@@ -42,6 +48,8 @@ pub fn draw(frame: &mut Frame, app: &App) {
     draw_footer(frame, app, outer[2]);
 }
 
+/// Renders the top bar into `area` showing the app name, current mode label,
+/// and the active keyboard name if one has been set.
 fn draw_header(frame: &mut Frame, app: &App, area: Rect) {
     let mode_str = match &app.mode {
         Mode::Words(n)       => format!("words  {}", n),
@@ -70,6 +78,8 @@ fn draw_header(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(header, area);
 }
 
+/// Routes rendering to the correct screen function based on `app.state`;
+/// Typing and Idle both go to the typing area.
 fn draw_content(frame: &mut Frame, app: &App, area: Rect) {
     match app.state {
         AppState::Finished => draw_results(frame, app, area),
@@ -79,6 +89,9 @@ fn draw_content(frame: &mut Frame, app: &App, area: Rect) {
     }
 }
 
+/// Renders the main typing test into `area`: a live stats bar above the word
+/// display, with each character colored by correctness and a block cursor at
+/// the current position; branches to `draw_big_typing_area` when big font is on.
 fn draw_typing_area(frame: &mut Frame, app: &App, area: Rect) {
     if app.settings.big_font {
         draw_big_typing_area(frame, app, area);
@@ -217,6 +230,8 @@ fn draw_typing_area(frame: &mut Frame, app: &App, area: Rect) {
 
 }
 
+/// Renders the current word using large tui-big-text glyphs (8 terminal rows
+/// tall) with a stats bar above and the next 15 upcoming words beneath.
 fn draw_big_typing_area(frame: &mut Frame, app: &App, area: Rect) {
     let layout = Layout::default()
         .direction(Direction::Vertical)
@@ -310,6 +325,9 @@ fn draw_big_typing_area(frame: &mut Frame, app: &App, area: Rect) {
     );
 }
 
+/// Renders the post-test results screen into `area`: a left panel with WPM,
+/// accuracy, raw WPM, chars, time, and history bests, plus a right-side WPM
+/// history line chart using the last 30 runs.
 fn draw_results(frame: &mut Frame, app: &App, area: Rect) {
     let wpm = app.stats.wpm();
     let raw = app.stats.raw_wpm();
@@ -494,6 +512,8 @@ fn draw_results(frame: &mut Frame, app: &App, area: Rect) {
     );
 }
 
+/// Renders the bottom key-hint bar into `area`, adapting the displayed shortcuts
+/// to the current app state (and to keyboard-add-new mode within settings).
 fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
     let hints: Vec<Span> = match app.state {
         AppState::Settings if app.settings_row == 3 && app.kb_adding_new => vec![
@@ -544,6 +564,9 @@ fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
     );
 }
 
+/// Renders the scrollable run-history table into `area`, showing each past
+/// result as a row with run number, WPM, raw WPM, accuracy, time, words,
+/// mode, and keyboard; the row at `app.history_scroll` is highlighted.
 fn draw_history(frame: &mut Frame, app: &App, area: Rect) {
     let results = &app.history.results;
 
@@ -637,6 +660,9 @@ fn draw_history(frame: &mut Frame, app: &App, area: Rect) {
 }
 
 
+/// Renders the settings panel into the center third of `area`, showing four
+/// rows (mode, count/zone/duration, font, keyboard) with the focused row
+/// highlighted in accent color and left/right arrow chips for selection.
 fn draw_settings(frame: &mut Frame, app: &App, area: Rect) {
     let vert = Layout::default()
         .direction(Direction::Vertical)

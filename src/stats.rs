@@ -1,3 +1,6 @@
+//! In-flight test metrics: keystroke counts, character tallies, and the WPM /
+//! accuracy calculations derived from them.
+
 use std::time::{Duration, Instant};
 
 pub struct Stats {
@@ -10,6 +13,7 @@ pub struct Stats {
 }
 
 impl Stats {
+    /// Creates a zeroed Stats with no start or end time recorded.
     pub fn new() -> Self {
         Self {
             start_time: None,
@@ -21,16 +25,20 @@ impl Stats {
         }
     }
 
+    /// Records the test start time on the first keystroke; no-op on subsequent calls.
     pub fn start(&mut self) {
         if self.start_time.is_none() {
             self.start_time = Some(Instant::now());
         }
     }
 
+    /// Snapshots the end time when the test completes.
     pub fn finish(&mut self) {
         self.end_time = Some(Instant::now());
     }
 
+    /// Returns the duration from start to end, or from start to now if still in progress;
+    /// returns zero if the test has not started.
     pub fn elapsed(&self) -> Duration {
         match self.start_time {
             Some(start) => match self.end_time {
@@ -41,6 +49,8 @@ impl Stats {
         }
     }
 
+    /// Returns corrected WPM: correct_chars / 5 / elapsed minutes; returns 0.0
+    /// until at least 0.1 seconds have elapsed.
     pub fn wpm(&self) -> f64 {
         let elapsed = self.elapsed().as_secs_f64();
         if elapsed < 0.1 {
@@ -51,6 +61,8 @@ impl Stats {
         words / minutes
     }
 
+    /// Returns raw WPM: (correct + incorrect chars) / 5 / elapsed minutes, ignoring
+    /// backspaces; returns 0.0 until at least 0.1 seconds have elapsed.
     pub fn raw_wpm(&self) -> f64 {
         let elapsed = self.elapsed().as_secs_f64();
         if elapsed < 0.1 {
@@ -62,7 +74,8 @@ impl Stats {
         words / minutes
     }
 
-    // Accuracy based on final submitted chars, not including backspaces
+    /// Returns correct_chars as a percentage of all submitted chars; returns 100.0
+    /// if no chars have been submitted yet.
     pub fn accuracy(&self) -> f64 {
         let total = self.correct_chars + self.incorrect_chars;
         if total == 0 {

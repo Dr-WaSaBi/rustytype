@@ -1,3 +1,6 @@
+//! Per-run test result persistence. Results are appended to a JSON array stored
+//! at %APPDATA%\rustytype\history.json and reloaded on startup.
+
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
@@ -16,6 +19,7 @@ pub struct TestResult {
 }
 
 impl TestResult {
+    /// Returns the current Unix timestamp in seconds for stamping a new result.
     pub fn now_timestamp() -> u64 {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -30,6 +34,8 @@ pub struct History {
 }
 
 impl History {
+    /// Reads the history JSON from disk into `results`; starts with an empty
+    /// Vec if the file is absent or cannot be deserialized.
     pub fn load() -> Self {
         let path = history_path();
         let results = if path.exists() {
@@ -43,11 +49,15 @@ impl History {
         Self { results, path }
     }
 
+    /// Appends `result` to the in-memory list and immediately persists the
+    /// updated list to disk.
     pub fn push(&mut self, result: TestResult) {
         self.results.push(result);
         self.save();
     }
 
+    /// Serializes all results to pretty JSON and writes them to the history
+    /// file, creating the parent directory if needed.
     fn save(&self) {
         let Ok(json) = serde_json::to_string_pretty(&self.results) else {
             return;
@@ -58,10 +68,14 @@ impl History {
         let _ = fs::write(&self.path, &json);
     }
 
+    /// Returns the highest WPM across all recorded results, or None if history
+    /// is empty.
     pub fn best_wpm(&self) -> Option<f64> {
         self.results.iter().map(|r| r.wpm).reduce(f64::max)
     }
 
+    /// Returns the mean WPM of the most recent `last_n` results, or None if
+    /// history is empty.
     pub fn avg_wpm(&self, last_n: usize) -> Option<f64> {
         let recent: Vec<f64> = self.results.iter().rev().take(last_n).map(|r| r.wpm).collect();
         if recent.is_empty() {
@@ -70,7 +84,8 @@ impl History {
         Some(recent.iter().sum::<f64>() / recent.len() as f64)
     }
 
-    // Last `n` results as chart points (x = index, y = wpm)
+    /// Returns up to `n` most-recent results as `(x=index, y=wpm)` pairs
+    /// suitable for passing directly to a ratatui Chart dataset.
     pub fn chart_data(&self, n: usize) -> Vec<(f64, f64)> {
         let start = self.results.len().saturating_sub(n);
         self.results[start..]
@@ -80,7 +95,8 @@ impl History {
             .collect()
     }
 
-    // Most-recently-used keyboards first, deduplicated
+    /// Returns a deduplicated list of keyboard names seen across all results,
+    /// ordered most-recently-used first.
     pub fn known_keyboards(&self) -> Vec<String> {
         let mut seen = std::collections::HashSet::new();
         self.results
@@ -93,6 +109,8 @@ impl History {
     }
 }
 
+/// Returns the canonical path to the history JSON file under %APPDATA%\rustytype;
+/// falls back to the current working directory if APPDATA is unset.
 fn history_path() -> PathBuf {
     let base = std::env::var("APPDATA")
         .map(PathBuf::from)

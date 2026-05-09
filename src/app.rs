@@ -1,3 +1,7 @@
+//! Core application state machine. Owns all mutable game state (words, char
+//! correctness, stats, settings, history) and exposes handler methods that
+//! main.rs calls in response to key events and timer ticks.
+
 use crate::history::{History, TestResult};
 use crate::settings::{Settings, TIME_SECS, WORD_COUNTS, MODE_TIME, MODE_PRACTICE, MODE_SENTENCES};
 use crate::stats::Stats;
@@ -21,6 +25,7 @@ pub enum PracticeZone {
 }
 
 impl PracticeZone {
+    /// Returns the human-readable display name for this practice zone.
     pub fn name(&self) -> &'static str {
         match self {
             PracticeZone::HomeRow     => "home row",
@@ -39,6 +44,8 @@ impl PracticeZone {
         }
     }
 
+    /// Returns the slice of characters assigned to this practice zone, used
+    /// by `generate_practice_words` to build the word list.
     pub fn keys(&self) -> &'static [char] {
         match self {
             PracticeZone::HomeRow     => &['a','s','d','f','g','h','j','k','l'],
@@ -124,6 +131,9 @@ pub struct App {
 }
 
 impl App {
+    /// Constructs a new App by loading settings and history from disk, derives
+    /// the initial mode and word list, and starts on the Settings screen so the
+    /// user can configure before the first test.
     pub fn new() -> Self {
         let settings = Settings::load();
         let mode = Self::mode_from_settings(&settings);
@@ -156,6 +166,8 @@ impl App {
         }
     }
 
+    /// Converts the numeric `mode_type` from Settings into a typed Mode enum
+    /// value, clamping the practice_zone index to valid bounds.
     fn mode_from_settings(s: &Settings) -> Mode {
         match s.mode_type {
             MODE_TIME      => Mode::Time(s.time_secs),
@@ -168,6 +180,8 @@ impl App {
         }
     }
 
+    /// Generates the word list for the given mode by delegating to the
+    /// appropriate words.rs function; Time mode pre-generates 200 words.
     fn make_words(mode: &Mode, settings: &Settings) -> Vec<String> {
         match mode {
             Mode::Words(n)       => generate_words(*n),
@@ -177,6 +191,8 @@ impl App {
         }
     }
 
+    /// Resets all per-test state (words, char states, stats, input) and
+    /// transitions to Idle; also resets `time_remaining` for Time mode.
     pub fn restart(&mut self) {
         self.words = Self::make_words(&self.mode, &self.settings);
         self.char_states = self.words.iter().map(|w| vec![CharState::Pending; w.len()]).collect();
@@ -190,40 +206,50 @@ impl App {
         };
     }
 
+    /// Sets a new mode and immediately restarts the test with fresh words.
     pub fn set_mode(&mut self, mode: Mode) {
         self.mode = mode;
         self.restart();
     }
 
+    /// Transitions to the History screen and resets the scroll offset to show
+    /// the most recent result at the top.
     pub fn open_history(&mut self) {
         self.history_scroll = 0;
         self.state = AppState::History;
     }
 
+    /// Returns to the Finished/results screen from the history view.
     pub fn close_history(&mut self) {
         self.state = AppState::Finished;
     }
 
+    /// Advances the history scroll offset by one row, clamped to the last result.
     pub fn history_scroll_down(&mut self) {
         let max = self.history.results.len().saturating_sub(1);
         self.history_scroll = (self.history_scroll + 1).min(max);
     }
 
+    /// Decrements the history scroll offset by one row, clamped to zero.
     pub fn history_scroll_up(&mut self) {
         self.history_scroll = self.history_scroll.saturating_sub(1);
     }
 
+    /// Advances the history scroll offset by `page` rows, clamped to the last result.
     pub fn history_page_down(&mut self, page: usize) {
         let max = self.history.results.len().saturating_sub(1);
         self.history_scroll = (self.history_scroll + page).min(max);
     }
 
+    /// Decrements the history scroll offset by `page` rows, clamped to zero.
     pub fn history_page_up(&mut self, page: usize) {
         self.history_scroll = self.history_scroll.saturating_sub(page);
     }
 
     // ── Settings ──────────────────────────────────────────────────
 
+    /// Transitions to the Settings screen; records whether we came from Finished
+    /// so `close_settings` can return to the results view instead of restarting.
     pub fn open_settings(&mut self) {
         self.settings_prev_finished = self.state == AppState::Finished;
         self.settings_row = 0;
@@ -236,22 +262,28 @@ impl App {
         self.state = AppState::Settings;
     }
 
+    /// Moves the settings focus up one row, clamped to row 0.
     pub fn settings_up(&mut self) {
         self.settings_row = self.settings_row.saturating_sub(1);
     }
 
+    /// Moves the settings focus down one row, clamped to the last row (3).
     pub fn settings_down(&mut self) {
         self.settings_row = (self.settings_row + 1).min(3);
     }
 
+    /// Cycles the currently focused setting one step to the left.
     pub fn settings_left(&mut self) {
         self.change_setting(-1);
     }
 
+    /// Cycles the currently focused setting one step to the right.
     pub fn settings_right(&mut self) {
         self.change_setting(1);
     }
 
+    /// Applies a directional step (`dir` = +1 or -1) to whichever settings row
+    /// is focused; saves to disk for rows 0–2 and updates `mode` accordingly.
     fn change_setting(&mut self, dir: i32) {
         match self.settings_row {
             0 => {
@@ -302,7 +334,8 @@ impl App {
         self.mode = Self::mode_from_settings(&self.settings);
     }
 
-    // Called when user presses Enter while typing a new keyboard name in settings
+    /// Saves the typed keyboard name from `kb_new_input` as `current_keyboard`
+    /// and exits add-new mode; does nothing if the input is blank.
     pub fn settings_confirm_new_keyboard(&mut self) {
         let name = self.kb_new_input.trim().to_string();
         if !name.is_empty() {
@@ -310,15 +343,15 @@ impl App {
         }
         self.kb_new_input.clear();
         self.kb_adding_new = false;
-        // Move kb_list_idx to the newly added entry (it'll appear first on next open)
         let keyboards = self.history.known_keyboards();
         self.kb_list_idx = self.current_keyboard.as_ref()
             .and_then(|kb| keyboards.iter().position(|k| k == kb))
             .unwrap_or(0);
     }
 
+    /// Commits any in-progress keyboard name, updates mode from settings, then
+    /// returns to Finished if settings was opened from there, or restarts otherwise.
     pub fn close_settings(&mut self) {
-        // Commit any in-progress keyboard name
         if self.kb_adding_new {
             let name = self.kb_new_input.trim().to_string();
             if !name.is_empty() {
@@ -335,19 +368,24 @@ impl App {
         }
     }
 
-    // Keyboard text input forwarding (used by main.rs when in settings kb row)
+    /// Appends `c` to the keyboard name input buffer; only active while
+    /// `kb_adding_new` is true.
     pub fn kb_type(&mut self, c: char) {
         if self.kb_adding_new {
             self.kb_new_input.push(c);
         }
     }
 
+    /// Removes the last character from the keyboard name input buffer; only
+    /// active while `kb_adding_new` is true.
     pub fn kb_backspace(&mut self) {
         if self.kb_adding_new {
             self.kb_new_input.pop();
         }
     }
 
+    /// Handles a typed character: starts the timer on the first keystroke,
+    /// appends `c` to `current_input`, and refreshes char-correctness states.
     pub fn on_char(&mut self, c: char) {
         if matches!(self.state, AppState::Finished | AppState::History | AppState::Settings) {
             return;
@@ -365,6 +403,8 @@ impl App {
         self.update_char_states();
     }
 
+    /// Removes the last character from `current_input` and refreshes
+    /// char-correctness states; no-op if input is already empty.
     pub fn on_backspace(&mut self) {
         if matches!(self.state, AppState::Finished | AppState::History | AppState::Settings) {
             return;
@@ -375,6 +415,8 @@ impl App {
         }
     }
 
+    /// Advances to the next word: tallies correct/incorrect chars for the
+    /// completed word (including the space), then checks whether the test is done.
     pub fn on_space(&mut self) {
         if matches!(self.state, AppState::Finished | AppState::History | AppState::Settings | AppState::Idle) {
             return;
@@ -414,6 +456,8 @@ impl App {
         }
     }
 
+    /// Updates the per-character correctness state for the current word by
+    /// comparing each position in `current_input` against the expected character.
     fn update_char_states(&mut self) {
         if self.current_word >= self.words.len() {
             return;
@@ -436,6 +480,8 @@ impl App {
         }
     }
 
+    /// Called every frame tick with the elapsed `delta` in seconds; decrements
+    /// `time_remaining` in Time mode and calls `finish()` when it reaches zero.
     pub fn tick(&mut self, delta: f64) {
         if self.state != AppState::Typing {
             return;
@@ -451,6 +497,8 @@ impl App {
         }
     }
 
+    /// Transitions to the Finished state, records final stats, and appends
+    /// the completed TestResult to history (which persists it to disk).
     fn finish(&mut self) {
         self.stats.words_completed = self.current_word;
         self.stats.finish();
@@ -474,6 +522,8 @@ impl App {
         });
     }
 
+    /// Returns the current word as a `&str`, or an empty string if past the end
+    /// of the word list.
     #[allow(dead_code)]
     pub fn current_word_str(&self) -> &str {
         if self.current_word < self.words.len() {

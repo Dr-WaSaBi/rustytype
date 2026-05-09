@@ -1,3 +1,7 @@
+//! Entry point for rustytype.
+//! Initializes the crossterm terminal, runs the main event loop, and restores
+//! the terminal to its original state on exit.
+
 mod app;
 mod history;
 mod settings;
@@ -19,6 +23,8 @@ use app::{App, AppState, Mode};
 
 const TICK_RATE: Duration = Duration::from_millis(50);
 
+/// Sets up the terminal in raw/alternate-screen mode, runs the event loop,
+/// then restores the terminal and returns any I/O error from the loop.
 fn main() -> io::Result<()> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
@@ -40,6 +46,8 @@ fn main() -> io::Result<()> {
     result
 }
 
+/// Draws one frame per tick and dispatches each key event to the correct app
+/// handler based on the current AppState; returns when `app.should_quit` is set.
 fn run<B: ratatui::backend::Backend>(
     terminal: &mut Terminal<B>,
     app: &mut App,

@@ -1,3 +1,6 @@
+//! Static word list, sentence corpus, and the three generation functions that
+//! produce the word sequence for each test mode.
+
 use rand::seq::SliceRandom;
 use rand::thread_rng;
 use rand::Rng;
@@ -154,6 +157,9 @@ pub const SENTENCE_LIST: &[&str] = &[
     "She finished reading the last page and closed the book.",
 ];
 
+/// Picks `count` sentences from SENTENCE_LIST (shuffling to avoid repeats),
+/// splits each by whitespace, and returns the words as a flat Vec with
+/// punctuation kept attached to its word.
 pub fn generate_sentences(count: usize) -> Vec<String> {
     let mut rng = thread_rng();
     let mut result: Vec<String> = Vec::new();
@@ -177,6 +183,8 @@ pub fn generate_sentences(count: usize) -> Vec<String> {
         .collect()
 }
 
+/// Generates `count` random words of 3–7 characters each, drawing every
+/// character uniformly from `keys`; used for finger/key practice mode.
 pub fn generate_practice_words(keys: &[char], count: usize) -> Vec<String> {
     let mut rng = thread_rng();
     (0..count)
@@ -187,6 +195,8 @@ pub fn generate_practice_words(keys: &[char], count: usize) -> Vec<String> {
         .collect()
 }
 
+/// Picks `count` words at random from WORD_LIST without replacement, cycling
+/// the pool if `count` exceeds the list length; returns a Vec of owned Strings.
 pub fn generate_words(count: usize) -> Vec<String> {
     let mut rng = thread_rng();
     let mut words: Vec<String> = WORD_LIST
