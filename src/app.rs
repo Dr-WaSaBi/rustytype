@@ -1,7 +1,7 @@
 use crate::history::{History, TestResult};
-use crate::settings::{Settings, TIME_SECS, WORD_COUNTS, MODE_TIME, MODE_PRACTICE};
+use crate::settings::{Settings, TIME_SECS, WORD_COUNTS, MODE_TIME, MODE_PRACTICE, MODE_SENTENCES};
 use crate::stats::Stats;
-use crate::words::{generate_words, generate_practice_words};
+use crate::words::{generate_words, generate_practice_words, generate_sentences};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum PracticeZone {
@@ -79,6 +79,7 @@ pub enum Mode {
     Words(usize),
     Time(u64),
     Practice(PracticeZone),
+    Sentences(usize),  // sentence count
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -156,12 +157,13 @@ impl App {
 
     fn mode_from_settings(s: &Settings) -> Mode {
         match s.mode_type {
-            MODE_TIME     => Mode::Time(s.time_secs),
-            MODE_PRACTICE => {
+            MODE_TIME      => Mode::Time(s.time_secs),
+            MODE_PRACTICE  => {
                 let idx = s.practice_zone.min(PRACTICE_ZONES.len() - 1);
                 Mode::Practice(PRACTICE_ZONES[idx].clone())
             }
-            _             => Mode::Words(s.word_count),
+            MODE_SENTENCES => Mode::Sentences(s.word_count),
+            _              => Mode::Words(s.word_count),
         }
     }
 
@@ -170,6 +172,7 @@ impl App {
             Mode::Words(n)       => generate_words(*n),
             Mode::Time(_)        => generate_words(200),
             Mode::Practice(zone) => generate_practice_words(zone.keys(), settings.word_count),
+            Mode::Sentences(n)   => generate_sentences(*n),
         }
     }
 
@@ -184,6 +187,7 @@ impl App {
             Mode::Time(s) => Some(*s as f64),
             _             => None,
         };
+
     }
 
     pub fn set_mode(&mut self, mode: Mode) {
@@ -308,7 +312,7 @@ impl App {
     fn change_setting(&mut self, dir: i32) {
         match self.settings_row {
             0 => {
-                let new_type = (self.settings.mode_type as i32 + dir).rem_euclid(3) as u8;
+                let new_type = (self.settings.mode_type as i32 + dir).rem_euclid(4) as u8;
                 self.settings.mode_type = new_type;
                 self.settings.save();
             }
@@ -324,7 +328,7 @@ impl App {
                         let new_idx = (self.settings.practice_zone as i32 + dir).rem_euclid(n as i32) as usize;
                         self.settings.practice_zone = new_idx;
                     }
-                    _ => {
+                    MODE_SENTENCES | _ => {
                         let idx = self.settings.word_count_idx();
                         let new_idx = (idx as i32 + dir).rem_euclid(WORD_COUNTS.len() as i32) as usize;
                         self.settings.word_count = WORD_COUNTS[new_idx];
@@ -404,8 +408,8 @@ impl App {
                 return;
             }
         }
-        // Practice mode ends when all generated words are typed
-        if let Mode::Practice(_) = &self.mode {
+        // Practice and Sentences modes end when all generated words are typed
+        if matches!(self.mode, Mode::Practice(_) | Mode::Sentences(_)) {
             if self.current_word >= self.words.len() {
                 self.finish();
                 return;
@@ -459,6 +463,7 @@ impl App {
             Mode::Words(n)       => format!("words-{}", n),
             Mode::Time(s)        => format!("time-{}", s),
             Mode::Practice(zone) => format!("practice-{}", zone.name().replace(' ', "-")),
+            Mode::Sentences(n)   => format!("sentences-{}", n),
         };
         self.history.push(TestResult {
             timestamp: TestResult::now_timestamp(),

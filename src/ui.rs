@@ -9,7 +9,7 @@ use ratatui::{
 use tui_big_text::{BigText, PixelSize};
 
 use crate::app::{App, AppState, CharState, Mode, PRACTICE_ZONES};
-use crate::settings::{TIME_SECS, WORD_COUNTS, MODE_WORDS, MODE_TIME, MODE_PRACTICE};
+use crate::settings::{TIME_SECS, WORD_COUNTS, MODE_WORDS, MODE_TIME, MODE_PRACTICE, MODE_SENTENCES};
 
 // MonkeyType-inspired color palette
 const COLOR_BG: Color = Color::Rgb(35, 35, 35);
@@ -47,6 +47,7 @@ fn draw_header(frame: &mut Frame, app: &App, area: Rect) {
         Mode::Words(n)       => format!("words  {}", n),
         Mode::Time(s)        => format!("time  {}s", s),
         Mode::Practice(zone) => format!("practice  {}", zone.name()),
+        Mode::Sentences(n)   => format!("sentences  {}", n),
     };
 
     let mut spans = vec![
@@ -186,12 +187,14 @@ fn draw_typing_area(frame: &mut Frame, app: &App, area: Rect) {
             Mode::Time(s)        => format!("{}s   s·settings", s),
             Mode::Words(n)       => format!("{} words   s·settings", n),
             Mode::Practice(zone) => format!("{}   s·settings", zone.name()),
+            Mode::Sentences(n)   => format!("{} sentences   s·settings", n),
         }
     } else {
         let timer = match &app.mode {
-            Mode::Time(_)     => format!("{:.0}s  ", app.time_remaining.unwrap_or(0.0)),
-            Mode::Words(n)    => format!("{}/{}  ", app.current_word, n),
-            Mode::Practice(_) => format!("{}/{}  ", app.current_word, app.words.len()),
+            Mode::Time(_)        => format!("{:.0}s  ", app.time_remaining.unwrap_or(0.0)),
+            Mode::Words(n)       => format!("{}/{}  ", app.current_word, n),
+            Mode::Practice(_) |
+            Mode::Sentences(_)   => format!("{}/{}  ", app.current_word, app.words.len()),
         };
         format!("{}wpm {:.0}   acc {:.0}%", timer, wpm, acc)
     };
@@ -235,12 +238,14 @@ fn draw_big_typing_area(frame: &mut Frame, app: &App, area: Rect) {
             Mode::Time(s)        => format!("{}s   s·settings", s),
             Mode::Words(n)       => format!("{} words   s·settings", n),
             Mode::Practice(zone) => format!("{}   s·settings", zone.name()),
+            Mode::Sentences(n)   => format!("{} sentences   s·settings", n),
         }
     } else {
         let timer = match &app.mode {
-            Mode::Time(_)     => format!("{:.0}s  ", app.time_remaining.unwrap_or(0.0)),
-            Mode::Words(n)    => format!("{}/{}  ", app.current_word, n),
-            Mode::Practice(_) => format!("{}/{}  ", app.current_word, app.words.len()),
+            Mode::Time(_)        => format!("{:.0}s  ", app.time_remaining.unwrap_or(0.0)),
+            Mode::Words(n)       => format!("{}/{}  ", app.current_word, n),
+            Mode::Practice(_) |
+            Mode::Sentences(_)   => format!("{}/{}  ", app.current_word, app.words.len()),
         };
         format!("{}wpm {:.0}   acc {:.0}%", timer, wpm, acc)
     };
@@ -327,6 +332,7 @@ fn draw_results(frame: &mut Frame, app: &App, area: Rect) {
         Mode::Words(n)       => format!("words  {}", n),
         Mode::Time(s)        => format!("time  {}s", s),
         Mode::Practice(zone) => format!("practice  {}", zone.name()),
+        Mode::Sentences(n)   => format!("sentences  {}", n),
     };
 
     // Prepare chart data before layout (borrow must outlive widgets)
@@ -802,11 +808,13 @@ fn draw_settings(frame: &mut Frame, app: &App, area: Rect) {
 
     // ── Row 0: Mode ───────────────────────────────────────────────
     let mode_chips = Line::from(vec![
-        option_chip("words".into(),    mode_type == MODE_WORDS,    mode_focused),
-        Span::raw("   "),
-        option_chip("time".into(),     mode_type == MODE_TIME,     mode_focused),
-        Span::raw("   "),
-        option_chip("practice".into(), mode_type == MODE_PRACTICE, mode_focused),
+        option_chip("words".into(),     mode_type == MODE_WORDS,     mode_focused),
+        Span::raw("  "),
+        option_chip("time".into(),      mode_type == MODE_TIME,      mode_focused),
+        Span::raw("  "),
+        option_chip("practice".into(),  mode_type == MODE_PRACTICE,  mode_focused),
+        Span::raw("  "),
+        option_chip("sentences".into(), mode_type == MODE_SENTENCES, mode_focused),
     ]);
 
     // ── Row 1: Count, Duration, or Zone ──────────────────────────
@@ -846,6 +854,19 @@ fn draw_settings(frame: &mut Frame, app: &App, area: Rect) {
                 ),
             ]);
             ("zone", zone_line)
+        }
+        MODE_SENTENCES => {
+            let chips: Vec<Span> = WORD_COUNTS
+                .iter()
+                .flat_map(|&n| {
+                    let active = n == app.settings.word_count;
+                    vec![
+                        option_chip(n.to_string(), active, count_focused),
+                        Span::raw("  "),
+                    ]
+                })
+                .collect();
+            ("sentences", Line::from(chips))
         }
         _ => {
             let chips: Vec<Span> = WORD_COUNTS
