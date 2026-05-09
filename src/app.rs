@@ -1,3 +1,4 @@
+use crate::history::{History, TestResult};
 use crate::stats::Stats;
 use crate::words::generate_words;
 
@@ -33,6 +34,7 @@ pub struct App {
     pub stats: Stats,
     pub time_remaining: Option<f64>,
     pub should_quit: bool,
+    pub history: History,
 }
 
 impl App {
@@ -50,6 +52,7 @@ impl App {
             stats: Stats::new(),
             time_remaining: None,
             should_quit: false,
+            history: History::load(),
         }
     }
 
@@ -177,6 +180,21 @@ impl App {
         self.stats.words_completed = self.current_word;
         self.stats.finish();
         self.state = AppState::Finished;
+
+        let mode_str = match &self.mode {
+            Mode::Words(n) => format!("words-{}", n),
+            Mode::Time(s) => format!("time-{}", s),
+        };
+        self.history.push(TestResult {
+            timestamp: TestResult::now_timestamp(),
+            wpm: self.stats.wpm(),
+            raw_wpm: self.stats.raw_wpm(),
+            accuracy: self.stats.accuracy(),
+            elapsed_secs: self.stats.elapsed().as_secs_f64(),
+            words_completed: self.stats.words_completed,
+            mode: mode_str,
+            keyboard: None,
+        });
     }
 
     #[allow(dead_code)]

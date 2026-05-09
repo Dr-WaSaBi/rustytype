@@ -2,8 +2,9 @@ use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
+    symbols,
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph, Wrap},
+    widgets::{Axis, Block, Borders, Chart, Dataset, GraphType, Paragraph, Wrap},
 };
 
 use crate::app::{App, AppState, CharState, Mode};
@@ -200,28 +201,6 @@ fn draw_typing_area(frame: &mut Frame, app: &App, area: Rect) {
 }
 
 fn draw_results(frame: &mut Frame, app: &App, area: Rect) {
-    // Center content vertically
-    let vert = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Percentage(20),
-            Constraint::Length(10),
-            Constraint::Percentage(20),
-        ])
-        .split(area);
-
-    // Center content horizontally (60% wide)
-    let horiz = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Percentage(20),
-            Constraint::Percentage(60),
-            Constraint::Percentage(20),
-        ])
-        .split(vert[1]);
-
-    let content_area = horiz[1];
-
     let wpm = app.stats.wpm();
     let raw = app.stats.raw_wpm();
     let acc = app.stats.accuracy();
@@ -230,7 +209,6 @@ fn draw_results(frame: &mut Frame, app: &App, area: Rect) {
     let incorrect = app.stats.incorrect_chars;
     let words = app.stats.words_completed;
 
-    // Accent color for accuracy shifts green→yellow→red based on value
     let acc_color = if acc >= 95.0 {
         Color::Rgb(120, 200, 120)
     } else if acc >= 80.0 {
@@ -244,82 +222,172 @@ fn draw_results(frame: &mut Frame, app: &App, area: Rect) {
         Mode::Time(s) => format!("time  {}s", s),
     };
 
-    let lines: Vec<Line> = vec![
-        // Mode label at top
-        Line::from(Span::styled(mode_label, Style::default().fg(COLOR_MUTED))),
+    // Prepare chart data before layout (borrow must outlive widgets)
+    let chart_data = app.history.chart_data(30);
+    let best = app.history.best_wpm();
+    let avg10 = app.history.avg_wpm(10);
+
+    // Outer vertical: main content + hints row
+    let vert = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(6), Constraint::Length(2)])
+        .split(area);
+
+    // Horizontal: stats panel (fixed width) + chart
+    let horiz = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Length(26), Constraint::Min(20)])
+        .split(vert[0]);
+
+    let stats_area = horiz[0];
+    let chart_area = horiz[1];
+
+    // ── Stats panel ──────────────────────────────────────────────
+    let mut stat_lines: Vec<Line> = vec![
+        Line::from(Span::styled(&mode_label as &str, Style::default().fg(COLOR_MUTED))),
         Line::from(""),
-        // Primary stats row: WPM label + value, ACC label + value
         Line::from(vec![
             Span::styled("wpm", Style::default().fg(COLOR_MUTED)),
-            Span::styled("          ", Style::default()),
+            Span::styled("        ", Style::default()),
             Span::styled("acc", Style::default().fg(COLOR_MUTED)),
         ]),
         Line::from(vec![
             Span::styled(
                 format!("{:.0}", wpm),
-                Style::default()
-                    .fg(COLOR_ACCENT)
-                    .add_modifier(Modifier::BOLD),
+                Style::default().fg(COLOR_ACCENT).add_modifier(Modifier::BOLD),
             ),
-            Span::styled("          ", Style::default()),
+            Span::styled("        ", Style::default()),
             Span::styled(
                 format!("{:.1}%", acc),
                 Style::default().fg(acc_color).add_modifier(Modifier::BOLD),
             ),
         ]),
         Line::from(""),
-        // Secondary stats row
         Line::from(vec![
             Span::styled("raw", Style::default().fg(COLOR_MUTED)),
             Span::styled("   ", Style::default()),
             Span::styled("chars", Style::default().fg(COLOR_MUTED)),
-            Span::styled("        ", Style::default()),
+        ]),
+        Line::from(vec![
+            Span::styled(format!("{:.0}", raw), Style::default().fg(COLOR_STAT)),
+            Span::styled("   ", Style::default()),
+            Span::styled(format!("{}", correct), Style::default().fg(COLOR_CORRECT)),
+            Span::styled("/", Style::default().fg(COLOR_MUTED)),
+            Span::styled(format!("{}", incorrect), Style::default().fg(COLOR_INCORRECT)),
+        ]),
+        Line::from(""),
+        Line::from(vec![
             Span::styled("time", Style::default().fg(COLOR_MUTED)),
-            Span::styled("    ", Style::default()),
+            Span::styled("  ", Style::default()),
             Span::styled("words", Style::default().fg(COLOR_MUTED)),
         ]),
         Line::from(vec![
-            Span::styled(
-                format!("{:.0}", raw),
-                Style::default().fg(COLOR_STAT),
-            ),
-            Span::styled("   ", Style::default()),
-            Span::styled(
-                format!("{}", correct),
-                Style::default().fg(COLOR_CORRECT),
-            ),
-            Span::styled("/", Style::default().fg(COLOR_MUTED)),
-            Span::styled(
-                format!("{}", incorrect),
-                Style::default().fg(COLOR_INCORRECT),
-            ),
-            Span::styled("        ", Style::default()),
-            Span::styled(
-                format!("{:.1}s", elapsed),
-                Style::default().fg(COLOR_STAT),
-            ),
-            Span::styled("    ", Style::default()),
-            Span::styled(
-                format!("{}", words),
-                Style::default().fg(COLOR_STAT),
-            ),
+            Span::styled(format!("{:.1}s", elapsed), Style::default().fg(COLOR_STAT)),
+            Span::styled("  ", Style::default()),
+            Span::styled(format!("{}", words), Style::default().fg(COLOR_STAT)),
         ]),
-        Line::from(""),
-        // Keybind hints
-        Line::from(vec![
+    ];
+
+    if best.is_some() || avg10.is_some() {
+        stat_lines.push(Line::from(""));
+        stat_lines.push(Line::from(vec![
+            Span::styled("best", Style::default().fg(COLOR_MUTED)),
+            Span::styled("  ", Style::default()),
+            Span::styled("avg(10)", Style::default().fg(COLOR_MUTED)),
+        ]));
+        stat_lines.push(Line::from(vec![
+            Span::styled(
+                best.map(|v| format!("{:.0}", v)).unwrap_or_else(|| "-".into()),
+                Style::default().fg(COLOR_ACCENT),
+            ),
+            Span::styled("  ", Style::default()),
+            Span::styled(
+                avg10.map(|v| format!("{:.0}", v)).unwrap_or_else(|| "-".into()),
+                Style::default().fg(COLOR_STAT),
+            ),
+        ]));
+    }
+
+    frame.render_widget(
+        Paragraph::new(stat_lines).style(Style::default().bg(COLOR_BG)),
+        stats_area,
+    );
+
+    // ── Chart panel ──────────────────────────────────────────────
+    if chart_data.len() < 2 {
+        let msg = if chart_data.is_empty() {
+            "no history yet"
+        } else {
+            "complete another test\nto see history"
+        };
+        frame.render_widget(
+            Paragraph::new(msg)
+                .alignment(Alignment::Center)
+                .style(Style::default().fg(COLOR_MUTED).bg(COLOR_BG)),
+            chart_area,
+        );
+    } else {
+        let max_y = chart_data.iter().map(|(_, y)| *y).fold(0.0f64, f64::max);
+        let max_y = ((max_y + 20.0) / 10.0).ceil() * 10.0; // round up to nearest 10
+        let max_x = (chart_data.len() - 1) as f64;
+
+        let y_mid = format!("{:.0}", max_y / 2.0);
+        let y_top = format!("{:.0}", max_y);
+        let x_last = format!("{}", chart_data.len());
+
+        let dataset = Dataset::default()
+            .name("wpm")
+            .marker(symbols::Marker::Braille)
+            .graph_type(GraphType::Line)
+            .style(Style::default().fg(COLOR_ACCENT))
+            .data(&chart_data);
+
+        let chart = Chart::new(vec![dataset])
+            .block(
+                Block::default()
+                    .title(Span::styled(
+                        " wpm history ",
+                        Style::default().fg(COLOR_MUTED),
+                    ))
+                    .borders(Borders::NONE),
+            )
+            .x_axis(
+                Axis::default()
+                    .bounds([0.0, max_x])
+                    .labels(vec![
+                        Span::styled("1", Style::default().fg(COLOR_MUTED)),
+                        Span::styled(x_last.as_str(), Style::default().fg(COLOR_MUTED)),
+                    ])
+                    .style(Style::default().fg(COLOR_MUTED)),
+            )
+            .y_axis(
+                Axis::default()
+                    .bounds([0.0, max_y])
+                    .labels(vec![
+                        Span::styled("0", Style::default().fg(COLOR_MUTED)),
+                        Span::styled(y_mid.as_str(), Style::default().fg(COLOR_MUTED)),
+                        Span::styled(y_top.as_str(), Style::default().fg(COLOR_MUTED)),
+                    ])
+                    .style(Style::default().fg(COLOR_MUTED)),
+            )
+            .style(Style::default().bg(COLOR_BG));
+
+        frame.render_widget(chart, chart_area);
+    }
+
+    // ── Hints row ────────────────────────────────────────────────
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![
             Span::styled(" tab ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
             Span::styled(" restart", Style::default().fg(COLOR_MUTED)),
             Span::styled("    ", Style::default()),
             Span::styled(" esc ", Style::default().fg(COLOR_BG).bg(COLOR_MUTED)),
             Span::styled(" quit", Style::default().fg(COLOR_MUTED)),
-        ]),
-    ];
-
-    let results = Paragraph::new(lines)
-        .style(Style::default().bg(COLOR_BG))
-        .alignment(Alignment::Left);
-
-    frame.render_widget(results, content_area);
+        ]))
+        .alignment(Alignment::Center)
+        .style(Style::default().bg(COLOR_BG)),
+        vert[1],
+    );
 }
 
 fn draw_footer(frame: &mut Frame, _app: &App, area: Rect) {

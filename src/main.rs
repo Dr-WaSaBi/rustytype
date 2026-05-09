@@ -1,4 +1,5 @@
 mod app;
+mod history;
 mod stats;
 mod ui;
 mod words;
