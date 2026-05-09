@@ -294,7 +294,7 @@ impl App {
     }
 
     pub fn settings_down(&mut self) {
-        self.settings_row = (self.settings_row + 1).min(1);
+        self.settings_row = (self.settings_row + 1).min(2);
     }
 
     pub fn settings_left(&mut self) {
@@ -330,6 +330,10 @@ impl App {
                         self.settings.word_count = WORD_COUNTS[new_idx];
                     }
                 }
+                self.settings.save();
+            }
+            2 => {
+                self.settings.big_font = !self.settings.big_font;
                 self.settings.save();
             }
             _ => {}

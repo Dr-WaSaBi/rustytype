@@ -6,6 +6,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Axis, Block, Borders, Chart, Dataset, GraphType, Paragraph, Row, Table, TableState, Wrap},
 };
+use tui_big_text::{BigText, PixelSize};
 
 use crate::app::{App, AppState, CharState, Mode, PRACTICE_ZONES};
 use crate::settings::{TIME_SECS, WORD_COUNTS, MODE_WORDS, MODE_TIME, MODE_PRACTICE};
@@ -79,6 +80,10 @@ fn draw_content(frame: &mut Frame, app: &App, area: Rect) {
 }
 
 fn draw_typing_area(frame: &mut Frame, app: &App, area: Rect) {
+    if app.settings.big_font {
+        draw_big_typing_area(frame, app, area);
+        return;
+    }
     // Center the typing area vertically
     let vert = Layout::default()
         .direction(Direction::Vertical)
@@ -208,6 +213,97 @@ fn draw_typing_area(frame: &mut Frame, app: &App, area: Rect) {
 
     frame.render_widget(words_widget, layout[2]);
 
+}
+
+fn draw_big_typing_area(frame: &mut Frame, app: &App, area: Rect) {
+    let layout = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1),  // stats bar
+            Constraint::Length(1),  // gap
+            Constraint::Length(8),  // big word (Full = 8 rows)
+            Constraint::Length(1),  // gap
+            Constraint::Min(2),     // upcoming words
+        ])
+        .split(area);
+
+    // ── Stats bar ─────────────────────────────────────────────────
+    let wpm = app.stats.wpm();
+    let acc = app.stats.accuracy();
+    let stats_text = if app.state == AppState::Idle {
+        match &app.mode {
+            Mode::Time(s)        => format!("{}s   s·settings", s),
+            Mode::Words(n)       => format!("{} words   s·settings", n),
+            Mode::Practice(zone) => format!("{}   s·settings", zone.name()),
+        }
+    } else {
+        let timer = match &app.mode {
+            Mode::Time(_)     => format!("{:.0}s  ", app.time_remaining.unwrap_or(0.0)),
+            Mode::Words(n)    => format!("{}/{}  ", app.current_word, n),
+            Mode::Practice(_) => format!("{}/{}  ", app.current_word, app.words.len()),
+        };
+        format!("{}wpm {:.0}   acc {:.0}%", timer, wpm, acc)
+    };
+    frame.render_widget(
+        Paragraph::new(stats_text)
+            .style(Style::default().fg(COLOR_ACCENT).bg(COLOR_BG))
+            .alignment(Alignment::Left),
+        layout[0],
+    );
+
+    // ── Big current word ──────────────────────────────────────────
+    if app.current_word < app.words.len() {
+        let word = &app.words[app.current_word];
+        let mut spans: Vec<Span> = Vec::new();
+
+        for (ci, ch) in word.chars().enumerate() {
+            let style = if ci == app.current_input.len() {
+                Style::default().fg(COLOR_CURSOR)
+            } else {
+                let state = &app.char_states[app.current_word][ci];
+                Style::default().fg(match state {
+                    CharState::Correct   => COLOR_CORRECT,
+                    CharState::Incorrect => COLOR_INCORRECT,
+                    _                    => COLOR_PENDING,
+                })
+            };
+            spans.push(Span::styled(ch.to_string(), style));
+        }
+        // Cursor past end of word
+        if app.current_input.len() >= word.len() {
+            spans.push(Span::styled("_", Style::default().fg(COLOR_CURSOR)));
+        }
+
+        let big_text = BigText::builder()
+            .pixel_size(PixelSize::Full)
+            .lines(vec![Line::from(spans)])
+            .style(Style::default().bg(COLOR_BG))
+            .build();
+
+        let horiz = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(5), Constraint::Percentage(90), Constraint::Percentage(5)])
+            .split(layout[2]);
+
+        frame.render_widget(big_text, horiz[1]);
+    }
+
+    // ── Upcoming words ─────────────────────────────────────────────
+    let next_start = (app.current_word + 1).min(app.words.len());
+    let upcoming: String = app.words[next_start..]
+        .iter()
+        .take(15)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    frame.render_widget(
+        Paragraph::new(upcoming)
+            .style(Style::default().fg(COLOR_PENDING).bg(COLOR_BG))
+            .alignment(Alignment::Center)
+            .wrap(Wrap { trim: false }),
+        layout[4],
+    );
 }
 
 fn draw_results(frame: &mut Frame, app: &App, area: Rect) {
@@ -766,6 +862,13 @@ fn draw_settings(frame: &mut Frame, app: &App, area: Rect) {
         }
     };
 
+    let font_focused = app.settings_row == 2;
+    let font_chips = Line::from(vec![
+        option_chip("normal".into(), !app.settings.big_font, font_focused),
+        Span::raw("   "),
+        option_chip("big".into(),    app.settings.big_font,  font_focused),
+    ]);
+
     let lines: Vec<Line> = vec![
         Line::from(Span::styled("settings", Style::default().fg(COLOR_ACCENT).add_modifier(Modifier::BOLD))),
         Line::from(""),
@@ -774,6 +877,9 @@ fn draw_settings(frame: &mut Frame, app: &App, area: Rect) {
         Line::from(""),
         row_label(count_label, count_focused),
         count_row,
+        Line::from(""),
+        row_label("font", font_focused),
+        font_chips,
     ];
 
     frame.render_widget(
