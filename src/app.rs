@@ -120,6 +120,7 @@ pub struct App {
     // settings
     pub settings: Settings,
     pub settings_row: usize,
+    pub settings_prev_finished: bool,
 }
 
 impl App {
@@ -151,6 +152,7 @@ impl App {
             kb_adding_new: false,
             settings,
             settings_row: 0,
+            settings_prev_finished: false,
         }
     }
 
@@ -223,6 +225,7 @@ impl App {
     // ── Settings ──────────────────────────────────────────────────
 
     pub fn open_settings(&mut self) {
+        self.settings_prev_finished = self.state == AppState::Finished;
         self.settings_row = 0;
         let keyboards = self.history.known_keyboards();
         self.kb_list_idx = self.current_keyboard.as_ref()
@@ -325,7 +328,11 @@ impl App {
             self.kb_adding_new = false;
         }
         self.mode = Self::mode_from_settings(&self.settings);
-        self.restart();
+        if self.settings_prev_finished {
+            self.state = AppState::Finished;
+        } else {
+            self.restart();
+        }
     }
 
     // Keyboard text input forwarding (used by main.rs when in settings kb row)
