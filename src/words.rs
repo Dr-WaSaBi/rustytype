@@ -1,5 +1,6 @@
 use rand::seq::SliceRandom;
 use rand::thread_rng;
+use rand::Rng;
 
 pub const WORD_LIST: &[&str] = &[
     "the", "be", "to", "of", "and", "a", "in", "that", "have", "it",
@@ -46,6 +47,16 @@ pub const WORD_LIST: &[&str] = &[
     "foot", "system", "busy", "test", "record", "boat", "common", "gold",
     "possible", "plane", "stead", "wonder", "laugh", "thousand", "ago",
 ];
+
+pub fn generate_practice_words(keys: &[char], count: usize) -> Vec<String> {
+    let mut rng = thread_rng();
+    (0..count)
+        .map(|_| {
+            let len = rng.gen_range(3..=7usize);
+            (0..len).map(|_| keys[rng.gen_range(0..keys.len())]).collect()
+        })
+        .collect()
+}
 
 pub fn generate_words(count: usize) -> Vec<String> {
     let mut rng = thread_rng();

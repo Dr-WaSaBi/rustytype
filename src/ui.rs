@@ -7,8 +7,8 @@ use ratatui::{
     widgets::{Axis, Block, Borders, Chart, Dataset, GraphType, Paragraph, Row, Table, TableState, Wrap},
 };
 
-use crate::app::{App, AppState, CharState, Mode};
-use crate::settings::{TIME_SECS, WORD_COUNTS};
+use crate::app::{App, AppState, CharState, Mode, PRACTICE_ZONES};
+use crate::settings::{TIME_SECS, WORD_COUNTS, MODE_WORDS, MODE_TIME, MODE_PRACTICE};
 
 // MonkeyType-inspired color palette
 const COLOR_BG: Color = Color::Rgb(35, 35, 35);
@@ -43,8 +43,9 @@ pub fn draw(frame: &mut Frame, app: &App) {
 
 fn draw_header(frame: &mut Frame, app: &App, area: Rect) {
     let mode_str = match &app.mode {
-        Mode::Words(n) => format!("words  {}", n),
-        Mode::Time(s) => format!("time  {}s", s),
+        Mode::Words(n)       => format!("words  {}", n),
+        Mode::Time(s)        => format!("time  {}s", s),
+        Mode::Practice(zone) => format!("practice  {}", zone.name()),
     };
 
     let mut spans = vec![
@@ -177,13 +178,15 @@ fn draw_typing_area(frame: &mut Frame, app: &App, area: Rect) {
 
     let stats_text = if app.state == AppState::Idle {
         match &app.mode {
-            Mode::Time(s) => format!("{}s   s·settings", s),
-            Mode::Words(n) => format!("{} words   s·settings", n),
+            Mode::Time(s)        => format!("{}s   s·settings", s),
+            Mode::Words(n)       => format!("{} words   s·settings", n),
+            Mode::Practice(zone) => format!("{}   s·settings", zone.name()),
         }
     } else {
         let timer = match &app.mode {
-            Mode::Time(_) => format!("{:.0}s  ", app.time_remaining.unwrap_or(0.0)),
-            Mode::Words(n) => format!("{}/{}  ", app.current_word, n),
+            Mode::Time(_)     => format!("{:.0}s  ", app.time_remaining.unwrap_or(0.0)),
+            Mode::Words(n)    => format!("{}/{}  ", app.current_word, n),
+            Mode::Practice(_) => format!("{}/{}  ", app.current_word, app.words.len()),
         };
         format!("{}wpm {:.0}   acc {:.0}%", timer, wpm, acc)
     };
@@ -225,8 +228,9 @@ fn draw_results(frame: &mut Frame, app: &App, area: Rect) {
     };
 
     let mode_label = match &app.mode {
-        Mode::Words(n) => format!("words  {}", n),
-        Mode::Time(s) => format!("time  {}s", s),
+        Mode::Words(n)       => format!("words  {}", n),
+        Mode::Time(s)        => format!("time  {}s", s),
+        Mode::Practice(zone) => format!("practice  {}", zone.name()),
     };
 
     // Prepare chart data before layout (borrow must outlive widgets)
@@ -698,40 +702,68 @@ fn draw_settings(frame: &mut Frame, app: &App, area: Rect) {
 
     let mode_focused  = app.settings_row == 0;
     let count_focused = app.settings_row == 1;
-    let is_time       = app.settings.is_time_mode;
+    let mode_type     = app.settings.mode_type;
 
     // ── Row 0: Mode ───────────────────────────────────────────────
     let mode_chips = Line::from(vec![
-        option_chip("words".into(), !is_time, mode_focused),
+        option_chip("words".into(),    mode_type == MODE_WORDS,    mode_focused),
         Span::raw("   "),
-        option_chip("time".into(),  is_time,  mode_focused),
+        option_chip("time".into(),     mode_type == MODE_TIME,     mode_focused),
+        Span::raw("   "),
+        option_chip("practice".into(), mode_type == MODE_PRACTICE, mode_focused),
     ]);
 
-    // ── Row 1: Count or Duration ──────────────────────────────────
-    let (count_label, count_row) = if is_time {
-        let chips: Vec<Span> = TIME_SECS
-            .iter()
-            .flat_map(|&t| {
-                let active = t == app.settings.time_secs;
-                vec![
-                    option_chip(format!("{}s", t), active, count_focused),
-                    Span::raw("  "),
-                ]
-            })
-            .collect();
-        ("duration", Line::from(chips))
-    } else {
-        let chips: Vec<Span> = WORD_COUNTS
-            .iter()
-            .flat_map(|&n| {
-                let active = n == app.settings.word_count;
-                vec![
-                    option_chip(n.to_string(), active, count_focused),
-                    Span::raw("  "),
-                ]
-            })
-            .collect();
-        ("word count", Line::from(chips))
+    // ── Row 1: Count, Duration, or Zone ──────────────────────────
+    let (count_label, count_row) = match mode_type {
+        MODE_TIME => {
+            let chips: Vec<Span> = TIME_SECS
+                .iter()
+                .flat_map(|&t| {
+                    let active = t == app.settings.time_secs;
+                    vec![
+                        option_chip(format!("{}s", t), active, count_focused),
+                        Span::raw("  "),
+                    ]
+                })
+                .collect();
+            ("duration", Line::from(chips))
+        }
+        MODE_PRACTICE => {
+            let idx = app.settings.practice_zone.min(PRACTICE_ZONES.len() - 1);
+            let zone_name = PRACTICE_ZONES[idx].name().to_string();
+            let zone_line = Line::from(vec![
+                Span::styled(
+                    "◄  ",
+                    if count_focused { Style::default().fg(COLOR_ACCENT) } else { Style::default().fg(COLOR_MUTED) },
+                ),
+                Span::styled(
+                    zone_name,
+                    if count_focused {
+                        Style::default().fg(COLOR_ACCENT).add_modifier(Modifier::BOLD)
+                    } else {
+                        Style::default().fg(COLOR_STAT)
+                    },
+                ),
+                Span::styled(
+                    "  ►",
+                    if count_focused { Style::default().fg(COLOR_ACCENT) } else { Style::default().fg(COLOR_MUTED) },
+                ),
+            ]);
+            ("zone", zone_line)
+        }
+        _ => {
+            let chips: Vec<Span> = WORD_COUNTS
+                .iter()
+                .flat_map(|&n| {
+                    let active = n == app.settings.word_count;
+                    vec![
+                        option_chip(n.to_string(), active, count_focused),
+                        Span::raw("  "),
+                    ]
+                })
+                .collect();
+            ("word count", Line::from(chips))
+        }
     };
 
     let lines: Vec<Line> = vec![
