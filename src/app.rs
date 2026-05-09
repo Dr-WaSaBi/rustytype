@@ -1,12 +1,84 @@
 use crate::history::{History, TestResult};
-use crate::settings::{Settings, TIME_SECS, WORD_COUNTS};
+use crate::settings::{Settings, TIME_SECS, WORD_COUNTS, MODE_WORDS, MODE_TIME, MODE_PRACTICE};
 use crate::stats::Stats;
-use crate::words::generate_words;
+use crate::words::{generate_words, generate_practice_words};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum PracticeZone {
+    HomeRow,
+    TopRow,
+    BottomRow,
+    LeftHand,
+    RightHand,
+    LeftPinky,
+    LeftRing,
+    LeftMiddle,
+    LeftIndex,
+    RightIndex,
+    RightMiddle,
+    RightRing,
+    RightPinky,
+}
+
+impl PracticeZone {
+    pub fn name(&self) -> &'static str {
+        match self {
+            PracticeZone::HomeRow     => "home row",
+            PracticeZone::TopRow      => "top row",
+            PracticeZone::BottomRow   => "bottom row",
+            PracticeZone::LeftHand    => "left hand",
+            PracticeZone::RightHand   => "right hand",
+            PracticeZone::LeftPinky   => "left pinky",
+            PracticeZone::LeftRing    => "left ring",
+            PracticeZone::LeftMiddle  => "left middle",
+            PracticeZone::LeftIndex   => "left index",
+            PracticeZone::RightIndex  => "right index",
+            PracticeZone::RightMiddle => "right middle",
+            PracticeZone::RightRing   => "right ring",
+            PracticeZone::RightPinky  => "right pinky",
+        }
+    }
+
+    pub fn keys(&self) -> &'static [char] {
+        match self {
+            PracticeZone::HomeRow     => &['a','s','d','f','g','h','j','k','l'],
+            PracticeZone::TopRow      => &['q','w','e','r','t','y','u','i','o','p'],
+            PracticeZone::BottomRow   => &['z','x','c','v','b','n','m'],
+            PracticeZone::LeftHand    => &['q','w','e','r','t','a','s','d','f','g','z','x','c','v','b'],
+            PracticeZone::RightHand   => &['y','u','i','o','p','h','j','k','l','n','m'],
+            PracticeZone::LeftPinky   => &['q','a','z'],
+            PracticeZone::LeftRing    => &['w','s','x'],
+            PracticeZone::LeftMiddle  => &['e','d','c'],
+            PracticeZone::LeftIndex   => &['r','f','v','t','g','b'],
+            PracticeZone::RightIndex  => &['y','h','n','u','j','m'],
+            PracticeZone::RightMiddle => &['i','k'],
+            PracticeZone::RightRing   => &['o','l'],
+            PracticeZone::RightPinky  => &['p'],
+        }
+    }
+}
+
+pub const PRACTICE_ZONES: &[PracticeZone] = &[
+    PracticeZone::HomeRow,
+    PracticeZone::TopRow,
+    PracticeZone::BottomRow,
+    PracticeZone::LeftHand,
+    PracticeZone::RightHand,
+    PracticeZone::LeftPinky,
+    PracticeZone::LeftRing,
+    PracticeZone::LeftMiddle,
+    PracticeZone::LeftIndex,
+    PracticeZone::RightIndex,
+    PracticeZone::RightMiddle,
+    PracticeZone::RightRing,
+    PracticeZone::RightPinky,
+];
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Mode {
-    Words(usize),   // word count: 10, 25, 50, 100
-    Time(u64),      // seconds: 15, 30, 60
+    Words(usize),
+    Time(u64),
+    Practice(PracticeZone),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -47,15 +119,14 @@ pub struct App {
     pub kb_adding_new: bool,
     // settings
     pub settings: Settings,
-    pub settings_row: usize, // 0 = mode row, 1 = count/time row
+    pub settings_row: usize,
 }
 
 impl App {
     pub fn new() -> Self {
         let settings = Settings::load();
         let mode = Self::mode_from_settings(&settings);
-        let word_count = match &mode { Mode::Words(n) => *n, Mode::Time(_) => 200 };
-        let words = generate_words(word_count);
+        let words = Self::make_words(&mode, &settings);
         let char_states = words.iter().map(|w| vec![CharState::Pending; w.len()]).collect();
         let history = History::load();
         let current_keyboard = history.results.last().and_then(|r| r.keyboard.clone());
@@ -84,19 +155,26 @@ impl App {
     }
 
     fn mode_from_settings(s: &Settings) -> Mode {
-        if s.is_time_mode {
-            Mode::Time(s.time_secs)
-        } else {
-            Mode::Words(s.word_count)
+        match s.mode_type {
+            MODE_TIME     => Mode::Time(s.time_secs),
+            MODE_PRACTICE => {
+                let idx = s.practice_zone.min(PRACTICE_ZONES.len() - 1);
+                Mode::Practice(PRACTICE_ZONES[idx].clone())
+            }
+            _             => Mode::Words(s.word_count),
+        }
+    }
+
+    fn make_words(mode: &Mode, settings: &Settings) -> Vec<String> {
+        match mode {
+            Mode::Words(n)       => generate_words(*n),
+            Mode::Time(_)        => generate_words(200),
+            Mode::Practice(zone) => generate_practice_words(zone.keys(), settings.word_count),
         }
     }
 
     pub fn restart(&mut self) {
-        let count = match &self.mode {
-            Mode::Words(n) => *n,
-            Mode::Time(_) => 200,
-        };
-        self.words = generate_words(count);
+        self.words = Self::make_words(&self.mode, &self.settings);
         self.char_states = self.words.iter().map(|w| vec![CharState::Pending; w.len()]).collect();
         self.current_word = 0;
         self.current_input = String::new();
@@ -104,7 +182,7 @@ impl App {
         self.state = AppState::Idle;
         self.time_remaining = match &self.mode {
             Mode::Time(s) => Some(*s as f64),
-            _ => None,
+            _             => None,
         };
     }
 
@@ -160,7 +238,7 @@ impl App {
 
     pub fn kb_down(&mut self) {
         if !self.kb_adding_new {
-            let max = self.history.known_keyboards().len(); // index of "add new" option
+            let max = self.history.known_keyboards().len();
             self.kb_list_idx = (self.kb_list_idx + 1).min(max);
         }
     }
@@ -179,7 +257,6 @@ impl App {
             self.current_keyboard = Some(keyboards[self.kb_list_idx].clone());
             self.state = AppState::Idle;
         } else {
-            // "Add new" row selected — switch to input mode
             self.kb_adding_new = true;
         }
     }
@@ -201,7 +278,6 @@ impl App {
             self.kb_adding_new = false;
             self.kb_new_input.clear();
         } else {
-            // Skip keyboard selection — keep whatever was already set
             self.state = AppState::Idle;
         }
     }
@@ -232,24 +308,32 @@ impl App {
     fn change_setting(&mut self, dir: i32) {
         match self.settings_row {
             0 => {
-                self.settings.is_time_mode = !self.settings.is_time_mode;
+                let new_type = (self.settings.mode_type as i32 + dir).rem_euclid(3) as u8;
+                self.settings.mode_type = new_type;
                 self.settings.save();
             }
             1 => {
-                if self.settings.is_time_mode {
-                    let idx = self.settings.time_secs_idx();
-                    let new_idx = (idx as i32 + dir).rem_euclid(TIME_SECS.len() as i32) as usize;
-                    self.settings.time_secs = TIME_SECS[new_idx];
-                } else {
-                    let idx = self.settings.word_count_idx();
-                    let new_idx = (idx as i32 + dir).rem_euclid(WORD_COUNTS.len() as i32) as usize;
-                    self.settings.word_count = WORD_COUNTS[new_idx];
+                match self.settings.mode_type {
+                    MODE_TIME => {
+                        let idx = self.settings.time_secs_idx();
+                        let new_idx = (idx as i32 + dir).rem_euclid(TIME_SECS.len() as i32) as usize;
+                        self.settings.time_secs = TIME_SECS[new_idx];
+                    }
+                    MODE_PRACTICE => {
+                        let n = PRACTICE_ZONES.len();
+                        let new_idx = (self.settings.practice_zone as i32 + dir).rem_euclid(n as i32) as usize;
+                        self.settings.practice_zone = new_idx;
+                    }
+                    _ => {
+                        let idx = self.settings.word_count_idx();
+                        let new_idx = (idx as i32 + dir).rem_euclid(WORD_COUNTS.len() as i32) as usize;
+                        self.settings.word_count = WORD_COUNTS[new_idx];
+                    }
                 }
                 self.settings.save();
             }
             _ => {}
         }
-        // Apply to current mode immediately so header updates
         self.mode = Self::mode_from_settings(&self.settings);
     }
 
@@ -305,14 +389,20 @@ impl App {
                 self.stats.incorrect_chars += 1;
             }
         }
-        // space itself counts
-        self.stats.correct_chars += 1;
+        self.stats.correct_chars += 1; // space
 
         self.current_word += 1;
         self.current_input.clear();
 
         if let Mode::Words(n) = &self.mode {
             if self.current_word >= *n {
+                self.finish();
+                return;
+            }
+        }
+        // Practice mode ends when all generated words are typed
+        if let Mode::Practice(_) = &self.mode {
+            if self.current_word >= self.words.len() {
                 self.finish();
                 return;
             }
@@ -362,8 +452,9 @@ impl App {
         self.state = AppState::Finished;
 
         let mode_str = match &self.mode {
-            Mode::Words(n) => format!("words-{}", n),
-            Mode::Time(s) => format!("time-{}", s),
+            Mode::Words(n)       => format!("words-{}", n),
+            Mode::Time(s)        => format!("time-{}", s),
+            Mode::Practice(zone) => format!("practice-{}", zone.name().replace(' ', "-")),
         };
         self.history.push(TestResult {
             timestamp: TestResult::now_timestamp(),

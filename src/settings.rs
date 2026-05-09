@@ -5,11 +5,18 @@ use std::path::PathBuf;
 pub const WORD_COUNTS: &[usize] = &[10, 25, 50, 100];
 pub const TIME_SECS: &[u64] = &[15, 30, 60];
 
+pub const MODE_WORDS: u8 = 0;
+pub const MODE_TIME: u8 = 1;
+pub const MODE_PRACTICE: u8 = 2;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
     pub word_count: usize,
     pub time_secs: u64,
-    pub is_time_mode: bool,
+    #[serde(default)]
+    pub mode_type: u8,  // 0=Words, 1=Time, 2=Practice
+    #[serde(default)]
+    pub practice_zone: usize,
 }
 
 impl Default for Settings {
@@ -17,7 +24,8 @@ impl Default for Settings {
         Self {
             word_count: 25,
             time_secs: 30,
-            is_time_mode: false,
+            mode_type: MODE_WORDS,
+            practice_zone: 0,
         }
     }
 }
@@ -46,7 +54,6 @@ impl Settings {
         let _ = fs::write(&path, json);
     }
 
-    // Index of current word_count in WORD_COUNTS (clamped to valid)
     pub fn word_count_idx(&self) -> usize {
         WORD_COUNTS
             .iter()
@@ -54,7 +61,6 @@ impl Settings {
             .unwrap_or(1)
     }
 
-    // Index of current time_secs in TIME_SECS (clamped to valid)
     pub fn time_secs_idx(&self) -> usize {
         TIME_SECS
             .iter()
